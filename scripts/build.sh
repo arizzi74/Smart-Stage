@@ -44,7 +44,7 @@ for command in "${commands[@]}"; do
   flags="-X main.version=$build_version -X main.commit=$build_commit"
   if [[ "$target_os" == windows && "$command" == smartstage ]]; then flags="-H windowsgui $flags"; fi
   if [[ ${DEBUG:-0} != 1 ]]; then flags="-s -w $flags"; fi
-  tool_flags=()
+  go_flags=(-trimpath -buildvcs=true)
   if [[ "$command" == smartstage && "$build_version" =~ ^v([2-9]|[1-9][0-9]+)\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]; then
     # This is an application release, and the Go module keeps its existing
     # import path so installed updaters can recognize the binary.
@@ -52,10 +52,10 @@ for command in "${commands[@]}"; do
       echo "The Smart Stage release tag must match the checked-out commit." >&2
       exit 1
     fi
-    tool_flags=(-toolexec "python3 \"$PWD/scripts/stamp-go-release.py\"")
+    go_flags+=(-toolexec "python3 \"$PWD/scripts/stamp-go-release.py\"")
   fi
-  SMARTSTAGE_BUILD_RELEASE_TAG="$build_version" go build -trimpath -buildvcs=true \
-    "${tool_flags[@]}" -ldflags "$flags" -o "$artifact" "./cmd/$command"
+  SMARTSTAGE_BUILD_RELEASE_TAG="$build_version" go build "${go_flags[@]}" \
+    -ldflags "$flags" -o "$artifact" "./cmd/$command"
   if [[ "$target_os" == darwin ]]; then codesign --force --sign - "$artifact"; fi
   python3 scripts/audit-dependencies.py "$artifact"
   python3 - "$artifact" <<'PY'
