@@ -20,8 +20,8 @@ jobs:
         run: bash scripts/build.sh darwin arm64
       - name: Verify package and launch on macOS
         run: |
-          lipo -verify_arch arm64 dist/smartstage-darwin-arm64
-          lipo -verify_arch arm64 'dist/macos-arm64/Smart Stage.app/Contents/MacOS/SmartStageLauncher'
+          test "$(lipo -archs dist/smartstage-darwin-arm64)" = arm64
+          test "$(lipo -archs 'dist/macos-arm64/Smart Stage.app/Contents/MacOS/SmartStageLauncher')" = arm64
           python3 scripts/verify-download.py --version dev --os darwin --arch arm64 \
             --archive dist/smartstage-darwin-arm64.zip --destination dist/extracted-darwin-arm64 --smoke
           python3 scripts/verify-icons.py dist/smartstage-darwin-arm64 --finder-launch
