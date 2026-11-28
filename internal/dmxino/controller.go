@@ -19,12 +19,13 @@ type Controller struct {
 	done   chan struct{}
 	client *http.Client
 
-	pairing sync.Mutex
-	mu      sync.Mutex
-	session *session
-	id      uint64
-	levels  [Channels]byte
-	lost    bool
+	pairing           sync.Mutex
+	mu                sync.Mutex
+	session           *session
+	id                uint64
+	levels            [Channels]byte
+	lost              bool
+	connectionChanged func(bool)
 }
 
 type Snapshot struct {
@@ -66,7 +67,7 @@ func (c *Controller) run() {
 			c.mu.Lock()
 			if c.session != nil && c.ctx.Err() == nil {
 				if err := c.session.keepalive(c.ctx, c.client); err != nil && c.ctx.Err() == nil {
-					c.session, c.lost = nil, true
+					c.setSessionLocked(nil, true)
 				}
 			}
 			c.mu.Unlock()
@@ -86,6 +87,25 @@ func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.snapshot()
+}
+
+// SetConnectionChanged reports the current connection and subsequent changes
+// in order. The callback must not call back into the controller.
+func (c *Controller) SetConnectionChanged(notify func(bool)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.connectionChanged = notify
+	if notify != nil {
+		notify(c.session != nil)
+	}
+}
+
+func (c *Controller) setSessionLocked(next *session, lost bool) {
+	wasConnected := c.session != nil
+	c.session, c.lost = next, lost
+	if connected := next != nil; connected != wasConnected && c.connectionChanged != nil {
+		c.connectionChanged(connected)
+	}
 }
 
 func validateConnection(address, pin string) (netip.Addr, error) {
@@ -148,7 +168,7 @@ func (c *Controller) Connect(ctx context.Context, address, pin string) (Snapshot
 	}
 	copy(c.levels[:], levels)
 	c.id++
-	c.session, c.lost = s, false
+	c.setSessionLocked(s, false)
 	return c.snapshot(), nil
 }
 
@@ -212,7 +232,7 @@ func (c *Controller) changeLevelsLocked(ctx context.Context, id uint64, readCurr
 	}
 	if err != nil {
 		if !errors.Is(err, ErrOutput) && c.ctx.Err() == nil {
-			c.session, c.lost = nil, true
+			c.setSessionLocked(nil, true)
 		}
 		return Snapshot{}, err
 	}
@@ -239,7 +259,7 @@ func (c *Controller) Write(ctx context.Context, id uint64, channel, level int) e
 	case err == nil:
 		c.levels[channel-1] = byte(level)
 	case !errors.Is(err, ErrOutput) && c.ctx.Err() == nil:
-		c.session, c.lost = nil, true
+		c.setSessionLocked(nil, true)
 	}
 	return err
 }
@@ -255,7 +275,7 @@ func (c *Controller) Disconnect(ctx context.Context, id uint64) error {
 
 func (c *Controller) disconnect(ctx context.Context) error {
 	s := c.session
-	c.session, c.lost = nil, false
+	c.setSessionLocked(nil, false)
 	if s == nil {
 		return nil
 	}

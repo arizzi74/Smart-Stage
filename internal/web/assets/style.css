@@ -313,7 +313,8 @@
 .dmx-master:not(.is-master) { visibility: hidden; }
 .dmx-fade-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; margin: 14px 0; }
 .dmx-fade-tools label { margin: 0; }
-.dmx-fade-tools input { display: block; width: 8rem; }
+.dmx-fade-tools input[type=number] { display: block; width: 8rem; }
+.dmx-global-fade { display: grid; gap: 6px; }
 .dmx-fade-tools .row { flex-wrap: wrap; }
 .dmx-preset-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .dmx-preset-options label, .dmx-preset-options p { margin: 0; }
@@ -358,6 +359,7 @@
 .cue-assignments { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
 .cue-assignments label { max-width: 100%; min-width: 0; }
 .cue-assignments select { min-width: 0; }
+.cue-dmx-select select:disabled, #show-dmx-section:disabled + span { opacity: .5; cursor: not-allowed; }
 .remote-dmx {
   flex: 0 0 auto;
   display: flex;
@@ -376,10 +378,12 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+.remote-dmx button:not(.black) {
   background: var(--dmx-fill, #293239);
   color: var(--dmx-ink, inherit);
 }
-.remote-dmx button:hover:not(:disabled) { background: var(--dmx-fill, #35424a); }
+.remote-dmx button:not(.black):hover:not(:disabled) { background: var(--dmx-fill, #35424a); }
 @media (max-width: 680px) {
   .dmx-inline-form[data-dmx-delete-controls] { grid-template-columns: 1fr; }
 }

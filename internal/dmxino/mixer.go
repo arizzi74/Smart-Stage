@@ -19,6 +19,7 @@ type Mixer struct {
 	manual       sync.Mutex
 	output       sync.Mutex
 	blackPending atomic.Bool
+	fadeEpoch    atomic.Uint64
 
 	mu             sync.Mutex
 	settings       Settings
@@ -193,6 +194,12 @@ func (m *Mixer) beginOutput() bool {
 	return true
 }
 
+// InterruptFade lets remote BLACK end a ramp while the cue worker is busy.
+// The worker can then run the queued blackout with the current session intact.
+func (m *Mixer) InterruptFade() {
+	m.fadeEpoch.Add(1)
+}
+
 func (m *Mixer) targets(revision uint64, fixtureName, presetName string) (Fixture, *Preset, error) {
 	settings := m.Settings()
 	if revision != settings.Revision {
@@ -220,6 +227,7 @@ func (m *Mixer) targets(revision uint64, fixtureName, presetName string) (Fixtur
 }
 
 func (m *Mixer) Recall(ctx context.Context, session, revision uint64, fixtureName, presetName string) (Snapshot, error) {
+	epoch := m.fadeEpoch.Load()
 	fixture, preset, err := m.targets(revision, fixtureName, presetName)
 	if err != nil {
 		return Snapshot{}, err
@@ -246,12 +254,14 @@ func (m *Mixer) Recall(ctx context.Context, session, revision uint64, fixtureNam
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return m.transitionMasters(ctx, session, state, fixture, *preset, time.Second)
+	return m.transitionMasters(ctx, session, state, fixture.masterLevels(preset.Levels),
+		fadeDuration(preset.FadeIn, 1), fadeDuration(preset.FadeOut, 1), epoch)
 }
 
 // Fade interpolates only the physical dimmer channels marked by the operator.
 // A preset supplies Fade In targets. Fade Out uses zero for each dimmer.
 func (m *Mixer) Fade(ctx context.Context, session, revision uint64, fixtureName, presetName string, durationMS int) (Snapshot, error) {
+	epoch := m.fadeEpoch.Load()
 	if durationMS < 100 || durationMS > 10000 {
 		return Snapshot{}, ErrFadeDuration
 	}
@@ -274,35 +284,64 @@ func (m *Mixer) Fade(ctx context.Context, session, revision uint64, fixtureName,
 	if err != nil {
 		return Snapshot{}, err
 	}
-	target := Preset{Levels: make([]int, Faders), FadeIn: true, FadeOut: true}
+	target := make([]int, Faders)
 	if preset != nil {
-		target.Levels = preset.Levels
+		target = preset.Levels
 	}
-	return m.transitionMasters(ctx, session, state, fixture, target, time.Duration(durationMS)*time.Millisecond)
+	duration := time.Duration(durationMS) * time.Millisecond
+	return m.transitionMasters(ctx, session, state, fixture.masterLevels(target), duration, duration, epoch)
+}
+
+func (f Fixture) masterLevels(levels []int) []ChannelLevel {
+	var targets []ChannelLevel
+	for offset := range f.channelCount() {
+		if f.isMaster(offset) {
+			targets = append(targets, ChannelLevel{Channel: f.Start + offset, Level: levels[offset]})
+		}
+	}
+	return targets
+}
+
+func fadeDuration(enabled bool, seconds float64) time.Duration {
+	if !enabled {
+		return 0
+	}
+	if seconds == 0 {
+		return time.Second
+	}
+	return time.Duration(seconds * float64(time.Second))
 }
 
 // The caller holds output, so neither a slider nor another preset can
 // interrupt the ordered non-master and master writes.
-func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Snapshot, fixture Fixture, target Preset, duration time.Duration) (Snapshot, error) {
+func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Snapshot, targets []ChannelLevel, fadeIn, fadeOut time.Duration, epoch uint64) (Snapshot, error) {
 	type dimmer struct {
 		index    int
 		from, to byte
+		duration time.Duration
 	}
 	var ramp, immediate []dimmer
-	for i, master := range fixture.Masters {
-		index := fixture.Start + i - 1
-		if !master || index >= Channels {
+	var longest time.Duration
+	for _, target := range targets {
+		index := target.Channel - 1
+		from, to := state.Levels[index], byte(target.Level)
+		if from == to {
 			continue
 		}
-		from, to := state.Levels[index], byte(target.Levels[i])
-		switch {
-		case from == to:
-			continue
-		case to > from && target.FadeIn || to < from && target.FadeOut:
-			ramp = append(ramp, dimmer{index, from, to})
-		default:
-			immediate = append(immediate, dimmer{index, from, to})
+		duration := fadeOut
+		if to > from {
+			duration = fadeIn
 		}
+		d := dimmer{index: index, from: from, to: to, duration: duration}
+		if duration == 0 {
+			immediate = append(immediate, d)
+		} else {
+			ramp = append(ramp, d)
+			longest = max(longest, duration)
+		}
+	}
+	if m.blackPending.Load() || m.fadeEpoch.Load() != epoch {
+		return Snapshot{}, ErrBlackInterrupted
 	}
 	var err error
 	if len(immediate) != 0 {
@@ -326,17 +365,18 @@ func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Sna
 			return Snapshot{}, ErrSession
 		case <-ticker.C:
 		}
-		if m.blackPending.Load() {
+		if m.blackPending.Load() || m.fadeEpoch.Load() != epoch {
 			return Snapshot{}, ErrBlackInterrupted
 		}
-		progress := min(1, time.Since(started).Seconds()/duration.Seconds())
+		elapsed := time.Since(started)
 		state, err = m.Controller.changeLevels(ctx, session, false, func(universe *[Channels]byte) {
 			for _, d := range ramp {
 				from, to := float64(d.from), float64(d.to)
+				progress := min(1, float64(elapsed)/float64(d.duration))
 				universe[d.index] = byte(math.Round(from + (to-from)*progress))
 			}
 		})
-		if err != nil || progress == 1 {
+		if err != nil || elapsed >= longest {
 			return state, err
 		}
 	}

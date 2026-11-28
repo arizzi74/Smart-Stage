@@ -48,6 +48,18 @@ func (p Profile) channelMask() [Channels]bool {
 	return mask
 }
 
+func (p Profile) masterMask() [Channels]bool {
+	var mask [Channels]bool
+	for _, fixture := range p.Fixtures {
+		for offset := range fixture.channelCount() {
+			if fixture.isMaster(offset) {
+				mask[fixture.Start+offset-1] = true
+			}
+		}
+	}
+	return mask
+}
+
 func (m *Mixer) SaveGlobalPreset(ctx context.Context, session, revision uint64, name string) (Settings, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || !validLabel(name) {
@@ -71,19 +83,21 @@ func (m *Mixer) SaveGlobalPreset(ctx context.Context, session, revision uint64, 
 		if profile.Name != layout.Active {
 			continue
 		}
+		profile.GlobalPresets = slices.Clone(profile.GlobalPresets)
+		index := slices.IndexFunc(profile.GlobalPresets, func(p GlobalPreset) bool { return strings.EqualFold(p.Name, name) })
 		preset := GlobalPreset{Name: name}
+		if index != -1 {
+			preset = profile.GlobalPresets[index]
+			preset.Levels = nil
+		}
 		for index, patched := range profile.channelMask() {
 			if patched {
 				preset.Levels = append(preset.Levels, ChannelLevel{Channel: index + 1, Level: int(state.Levels[index])})
 			}
 		}
-		profile.GlobalPresets = slices.Clone(profile.GlobalPresets)
-		index := slices.IndexFunc(profile.GlobalPresets, func(p GlobalPreset) bool { return strings.EqualFold(p.Name, name) })
 		if index == -1 {
 			profile.GlobalPresets = append(profile.GlobalPresets, preset)
 		} else {
-			preset.Name = profile.GlobalPresets[index].Name
-			preset.Color = profile.GlobalPresets[index].Color
 			profile.GlobalPresets[index] = preset
 		}
 		layout.Profiles[i] = profile
@@ -93,6 +107,7 @@ func (m *Mixer) SaveGlobalPreset(ctx context.Context, session, revision uint64, 
 }
 
 func (m *Mixer) RecallGlobalPreset(ctx context.Context, session, revision uint64, name string) (Snapshot, error) {
+	epoch := m.fadeEpoch.Load()
 	settings := m.Settings()
 	if revision != settings.Revision {
 		return Snapshot{}, ErrConflict
@@ -107,11 +122,28 @@ func (m *Mixer) RecallGlobalPreset(ctx context.Context, session, revision uint64
 	}
 	defer m.output.Unlock()
 	patched := profile.channelMask()
-	return m.Controller.changeLevels(ctx, session, true, func(universe *[Channels]byte) {
-		for _, level := range profile.GlobalPresets[index].Levels {
-			if patched[level.Channel-1] {
-				universe[level.Channel-1] = byte(level.Level)
+	preset := profile.GlobalPresets[index]
+	var masters [Channels]bool
+	if preset.FadeIn || preset.FadeOut {
+		masters = profile.masterMask()
+	}
+	var targets []ChannelLevel
+	state, err := m.Controller.changeLevels(ctx, session, true, func(universe *[Channels]byte) {
+		for _, level := range preset.Levels {
+			channel := level.Channel - 1
+			if !patched[channel] {
+				continue
+			}
+			if masters[channel] {
+				targets = append(targets, level)
+			} else {
+				universe[channel] = byte(level.Level)
 			}
 		}
 	})
+	if err != nil || len(targets) == 0 {
+		return state, err
+	}
+	return m.transitionMasters(ctx, session, state, targets,
+		fadeDuration(preset.FadeIn, preset.FadeInSeconds), fadeDuration(preset.FadeOut, preset.FadeOutSeconds), epoch)
 }

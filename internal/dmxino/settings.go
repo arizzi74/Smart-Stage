@@ -49,9 +49,13 @@ type Profile struct {
 }
 
 type GlobalPreset struct {
-	Name   string         `json:"name"`
-	Levels []ChannelLevel `json:"levels"`
-	Color  string         `json:"color,omitempty"`
+	Name           string         `json:"name"`
+	Levels         []ChannelLevel `json:"levels"`
+	Color          string         `json:"color,omitempty"`
+	FadeIn         bool           `json:"fadeIn,omitempty"`
+	FadeOut        bool           `json:"fadeOut,omitempty"`
+	FadeInSeconds  float64        `json:"fadeInSeconds,omitempty"`
+	FadeOutSeconds float64        `json:"fadeOutSeconds,omitempty"`
 }
 
 type ChannelLevel struct {
@@ -170,6 +174,9 @@ func validGlobalPresets(presets []GlobalPreset) bool {
 		if !uniqueName(preset.Name, names) || len(preset.Levels) == 0 || len(preset.Levels) > Channels || !model.ValidCueColor(preset.Color) {
 			return false
 		}
+		if !validFadeSeconds(preset.FadeInSeconds) || !validFadeSeconds(preset.FadeOutSeconds) {
+			return false
+		}
 		var seen [Channels]bool
 		for _, setting := range preset.Levels {
 			if setting.Channel < 1 || setting.Channel > Channels || setting.Level < 0 || setting.Level > 255 || seen[setting.Channel-1] {
@@ -179,6 +186,10 @@ func validGlobalPresets(presets []GlobalPreset) bool {
 		}
 	}
 	return true
+}
+
+func validFadeSeconds(seconds float64) bool {
+	return seconds == 0 || seconds >= 0.1 && seconds <= 10
 }
 
 func loadSettings(path string) (Settings, error) {

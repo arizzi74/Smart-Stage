@@ -32,6 +32,11 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   const globalSaveMessage = find('dmx-global-save-message');
   const globalColor = find('dmx-global-color');
   const resetGlobalColor = find('dmx-global-color-reset');
+  const globalFadeForm = find('dmx-global-fade-form');
+  const globalFadeIn = find('dmx-global-fade-in');
+  const globalFadeOut = find('dmx-global-fade-out');
+  const globalFadeInSeconds = find('dmx-global-fade-in-seconds');
+  const globalFadeOutSeconds = find('dmx-global-fade-out-seconds');
   const fileInput = find('dmx-file-input');
   const fileMessage = find('dmx-file-message');
   const edit = find('dmx-edit');
@@ -159,6 +164,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     if ((activeProfile?.globalPresets ?? []).some(item => item.name === previousGlobalPreset)) {
       globalPreset.value = previousGlobalPreset;
     }
+    showGlobalFades();
     fixtureList.replaceChildren(...fixtures.map(item => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -198,6 +204,18 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     presetFadeOut.checked = Boolean(saved?.fadeOut);
   }
 
+  function selectedGlobalPreset() {
+    return activeProfile?.globalPresets?.find(item => item.name === globalPreset.value);
+  }
+
+  function showGlobalFades() {
+    const saved = selectedGlobalPreset();
+    globalFadeIn.checked = Boolean(saved?.fadeIn);
+    globalFadeOut.checked = Boolean(saved?.fadeOut);
+    globalFadeInSeconds.value = saved?.fadeInSeconds || 1;
+    globalFadeOutSeconds.value = saved?.fadeOutSeconds || 1;
+  }
+
   function renderAvailability() {
     const connected = Boolean(state.session);
     const busy = !available || opening || Boolean(action) || blackPending;
@@ -222,11 +240,14 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
     globalPreset.disabled = disabled || !activeProfile?.globalPresets?.length;
-    const selectedGlobal = activeProfile?.globalPresets?.find(item => item.name === globalPreset.value);
+    const selectedGlobal = selectedGlobalPreset();
     find('dmx-global-color-controls').hidden = !selectedGlobal;
     globalColor.value = selectedGlobal?.color || '#293239';
     globalColor.disabled = disabled || !selectedGlobal;
     resetGlobalColor.disabled = disabled || !selectedGlobal?.color;
+    globalFadeForm.hidden = !selectedGlobal;
+    globalFadeInSeconds.disabled = disabled || !globalFadeIn.checked;
+    globalFadeOutSeconds.disabled = disabled || !globalFadeOut.checked;
     globalRecall.disabled = !live || !globalPreset.value;
     saveSelectedGlobal.disabled = globalRecall.disabled;
     globalName.disabled = !live || !activeProfile?.fixtures.length;
@@ -517,6 +538,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       const saved = activeProfile.globalPresets.find(item => item.name.toLowerCase() === name.toLowerCase());
       if (saved) {
         globalPreset.value = saved.name;
+        showGlobalFades();
         showPresetSaved(globalSaveMessage, saved.name);
       }
     });
@@ -530,6 +552,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   });
   globalPreset.addEventListener('change', () => {
     showPresetSaved(globalSaveMessage);
+    showGlobalFades();
     renderAvailability();
   });
   function saveGlobalColor(color) {
@@ -542,6 +565,21 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   }
   globalColor.addEventListener('change', () => saveGlobalColor(globalColor.value));
   resetGlobalColor.addEventListener('click', () => saveGlobalColor(''));
+  globalFadeForm.addEventListener('change', renderAvailability);
+  globalFadeForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const saved = selectedGlobalPreset();
+    if (!saved || action || !available || deletion || blackPending) return;
+    const fades = {
+      fadeIn: globalFadeIn.checked,
+      fadeOut: globalFadeOut.checked,
+      fadeInSeconds: globalFadeIn.checked ? globalFadeInSeconds.valueAsNumber : saved.fadeInSeconds,
+      fadeOutSeconds: globalFadeOut.checked ? globalFadeOutSeconds.valueAsNumber : saved.fadeOutSeconds
+    };
+    if (await editLayout((_next, current) => {
+      Object.assign(current.globalPresets.find(item => item.name === saved.name), fades);
+    })) showPresetSaved(globalSaveMessage, saved.name);
+  });
   globalRecall.addEventListener('click', async () => {
     if (!canWrite() || sending || pending.size || !globalPreset.value) return;
     const body = {session: state.session, revision, preset: globalPreset.value};

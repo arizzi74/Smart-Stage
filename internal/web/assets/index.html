@@ -97,6 +97,17 @@
           <label><span data-i18n="Remote button color">Remote button color</span><input id="dmx-global-color" type="color"></label>
           <button id="dmx-global-color-reset" class="quiet" type="button" data-i18n="Default">Default</button>
         </div>
+        <form id="dmx-global-fade-form" class="dmx-fade-tools" hidden>
+          <div class="dmx-global-fade">
+            <label class="check"><input id="dmx-global-fade-in" type="checkbox"><span data-i18n="Fade in on recall">Fade in on recall</span></label>
+            <label><span data-i18n="Fade-in seconds">Fade-in seconds</span><input id="dmx-global-fade-in-seconds" type="number" min="0.1" max="10" step="0.1" value="1" required></label>
+          </div>
+          <div class="dmx-global-fade">
+            <label class="check"><input id="dmx-global-fade-out" type="checkbox"><span data-i18n="Fade out on recall">Fade out on recall</span></label>
+            <label><span data-i18n="Fade-out seconds">Fade-out seconds</span><input id="dmx-global-fade-out-seconds" type="number" min="0.1" max="10" step="0.1" value="1" required></label>
+          </div>
+          <button type="submit" class="quiet" data-i18n="Save fades">Save fades</button>
+        </form>
         <form id="dmx-global-save" class="dmx-inline-form">
           <label for="dmx-global-name" class="sr-only" data-i18n="Global preset name">Global preset name</label>
           <input id="dmx-global-name" type="text" maxlength="64" autocomplete="off" required placeholder="Global preset name" data-i18n-attrs='{ "placeholder": "Global preset name" }'>

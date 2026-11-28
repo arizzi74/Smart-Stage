@@ -27,6 +27,10 @@ func (f testTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 // firmware models the controller side with independent P-256 and transcript
 // construction. It checks the client proof and authenticates every command.
 func firmware(t *testing.T, corruptProof bool, levels *[512]byte, commands chan byte) *http.Client {
+	return firmwareWithFrames(t, corruptProof, levels, commands, nil)
+}
+
+func firmwareWithFrames(t *testing.T, corruptProof bool, levels *[512]byte, commands chan byte, frames chan<- [Channels]byte) *http.Client {
 	const pin = "012345"
 	curve := elliptic.P256()
 	decode := func(s string) []byte {
@@ -135,6 +139,9 @@ func firmware(t *testing.T, corruptProof bool, levels *[512]byte, commands chan 
 					t.Errorf("Unexpected universe packet length: %d", len(command))
 				}
 				copy(levels[:], command[1:])
+				if frames != nil {
+					frames <- *levels
+				}
 			case 8:
 				paired = false
 			default:
@@ -153,9 +160,22 @@ func TestControllerPairsReadsWritesAndKeepsAlive(t *testing.T) {
 	commands := make(chan byte, 16)
 	c := newController(t.Context(), firmware(t, false, &levels, commands))
 	t.Cleanup(c.Close)
+	connections := make(chan bool, 3)
+	c.SetConnectionChanged(func(connected bool) { connections <- connected })
+	if <-connections {
+		t.Fatal("new controller reported an active session")
+	}
 	state, err := c.Connect(t.Context(), "192.168.1.23", "012345")
 	if err != nil || state.Session == 0 || state.Levels == nil || *state.Levels != levels {
 		t.Fatalf("failed to pair and read all channels: %v", err)
+	}
+	select {
+	case connected := <-connections:
+		if !connected {
+			t.Fatal("successful pairing did not enable DMX controls")
+		}
+	default:
+		t.Fatal("successful pairing did not report the connection")
 	}
 	expect := func(want byte) {
 		t.Helper()
@@ -189,6 +209,14 @@ func TestControllerPairsReadsWritesAndKeepsAlive(t *testing.T) {
 	expect(1)
 	if err := c.Disconnect(t.Context(), state.Session); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case connected := <-connections:
+		if connected {
+			t.Fatal("disconnect left DMX controls enabled")
+		}
+	default:
+		t.Fatal("disconnect did not report the change")
 	}
 	expect(8)
 	if c.Snapshot().Session != 0 || levels[511] != 255 {

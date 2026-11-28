@@ -111,13 +111,20 @@ func TestGlobalPresetAndPortableConfiguration(t *testing.T) {
 	layout.Profiles = slices.Clone(layout.Profiles)
 	layout.Profiles[0].GlobalPresets = slices.Clone(layout.Profiles[0].GlobalPresets)
 	layout.Profiles[0].GlobalPresets[0].Color = "#a9015f"
+	layout.Profiles[0].GlobalPresets[0].FadeIn = true
+	layout.Profiles[0].GlobalPresets[0].FadeInSeconds = 0.2
+	layout.Profiles[0].GlobalPresets[0].FadeOutSeconds = 0.5
 	settings, err = m.SaveLayout(settings.Revision, layout)
 	if err != nil {
 		t.Fatal(err)
 	}
 	settings, err = m.SaveGlobalPreset(t.Context(), state.Session, settings.Revision, "Show")
-	if err != nil || settings.Layout.Profiles[0].GlobalPresets[0].Color != "#a9015f" {
-		t.Fatalf("saving a global preset lost its color: %v", err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	preserved := settings.Layout.Profiles[0].GlobalPresets[0]
+	if preserved.Color != "#a9015f" || !preserved.FadeIn || preserved.FadeInSeconds != 0.2 || preserved.FadeOutSeconds != 0.5 {
+		t.Fatal("saving current levels lost the global preset appearance or fades")
 	}
 	for _, channel := range []int{1, 8, 20, 100, 107, 512} {
 		if err := m.Write(t.Context(), state.Session, channel, 123); err != nil {
@@ -166,5 +173,70 @@ func TestGlobalPresetAndPortableConfiguration(t *testing.T) {
 	document.Version = 2
 	if _, err := m.ImportConfiguration(imported.Revision, document); !errors.Is(err, ErrConfigurationFile) {
 		t.Fatalf("configuration import accepted an unsupported schema: %v", err)
+	}
+}
+
+func TestGlobalPresetFadesMastersWithIndependentDurations(t *testing.T) {
+	live := [Channels]byte{0: 10, 1: 1, 10: 220, 511: 47}
+	frames := make(chan [Channels]byte, 256)
+	m := openTestMixer(t, t.TempDir(), firmwareWithFrames(t, false, &live, make(chan byte, 256), frames), time.Second)
+	state, err := m.Connect(t.Context(), sampleConnection.Address, sampleConnection.Code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout := defaultSettings().Layout
+	masters := []bool{true, false, false, false, false, false, false, false}
+	layout.Profiles[0].Fixtures = []Fixture{patchFixture("Front", 1, masters), patchFixture("Back", 11, masters)}
+	layout.Profiles[0].GlobalPresets = []GlobalPreset{
+		{Name: "Opening", Levels: []ChannelLevel{{Channel: 1, Level: 230}, {Channel: 2, Level: 90}, {Channel: 11, Level: 20}},
+			FadeIn: true, FadeOut: true, FadeInSeconds: 0.2, FadeOutSeconds: 0.8},
+		{Name: "Slow", Levels: []ChannelLevel{{Channel: 1, Level: 255}, {Channel: 11, Level: 255}}, FadeIn: true, FadeInSeconds: 5},
+	}
+	settings, err := m.SaveLayout(m.Settings().Revision, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := m.RecallGlobalPreset(t.Context(), state.Session, settings.Revision, "Opening")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := <-frames
+	if first[0] != 10 || first[10] != 220 || first[1] != 90 {
+		t.Fatalf("first frame changed masters before applying the look: %d, %d, %d", first[0], first[10], first[1])
+	}
+	var concurrentRamps, differentFinish bool
+	for len(frames) > 0 {
+		frame := <-frames
+		concurrentRamps = concurrentRamps || frame[0] > 10 && frame[0] < 230 && frame[10] < 220 && frame[10] > 20
+		differentFinish = differentFinish || frame[0] == 230 && frame[10] > 20
+		if frame[1] != 90 || frame[511] != 47 {
+			t.Fatal("fade changed a non-master or unpatched channel")
+		}
+	}
+	if !concurrentRamps || !differentFinish || after.Levels[0] != 230 || after.Levels[10] != 20 {
+		t.Fatal("masters did not fade concurrently with independent durations")
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := m.RecallGlobalPreset(t.Context(), state.Session, settings.Revision, "Slow")
+		result <- err
+	}()
+	select {
+	case <-frames:
+	case <-time.After(time.Second):
+		t.Fatal("slow recall did not start")
+	}
+	m.InterruptFade()
+	select {
+	case err := <-result:
+		if !errors.Is(err, ErrBlackInterrupted) {
+			t.Fatalf("remote BLACK failed to interrupt the fade: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("remote BLACK waited for the original fade duration")
+	}
+	black, err := m.Black(t.Context())
+	if err != nil || black.Levels[0] != 0 || black.Levels[10] != 0 || black.Levels[1] != 90 {
+		t.Fatalf("remote BLACK did not clear the masters after interrupting the fade: %v", err)
 	}
 }

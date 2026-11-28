@@ -893,7 +893,9 @@ function applyState(next) {
     if (adminPage) {
       for (const [id, row] of playlistRows) renderDMXChoice(row.dmxSelect, playlist?.cues.find(cue => cue.id === id)?.dmx);
     } else {
-      $('remote-dmx').replaceChildren(...dmxPresets.map(preset => {
+      const black = button('BLACK', () => triggerRemoteDMX('black'), 'black');
+      localizedAttribute(black, 'aria-label', () => t('BLACK: DMX blackout'));
+      $('remote-dmx').replaceChildren(black, ...dmxPresets.map(preset => {
         const control = button(() => preset.kind === 'global' ? preset.preset : dmxPresetLabel(preset), () => triggerRemoteDMX(preset.id));
         const color = validCueColor(preset.color);
         if (color) {
@@ -1235,7 +1237,7 @@ function renderRemoteStage() {
 function renderRemoteDMX() {
   if (adminPage) return;
   const row = $('remote-dmx');
-  row.hidden = !online || !state?.showDMXSection || !dmxPresets.length;
+  row.hidden = !online || !state?.showDMXSection;
   for (const control of row.children) control.disabled = updatePending();
 }
 async function triggerRemoteDMX(id) {
@@ -1502,12 +1504,13 @@ function renderEditAvailability() {
   renderGateway();
   $('quit-app').disabled = !online || role !== 'admin' || quitBusy || appClosed || reloadingAdmin;
   const canUseDMX = dmxFixtureAvailable();
+  const canEditDMX = canUseDMX && state.dmxConnected === true;
   $('open-dmx-fixture').hidden = adminCapabilities.dmxFixture !== true;
   $('open-dmx-fixture').disabled = !canUseDMX || dmxFixtureOpening;
   $('black').hidden = adminCapabilities.dmxFixture !== true;
   $('black').disabled = !dmxBlackAvailable() || dmxBlackBusy;
   $('show-dmx-section-label').hidden = adminCapabilities.dmxFixture !== true;
-  $('show-dmx-section').disabled = !canUseDMX || !playlist || playlistBusy || playlistFileBusy;
+  $('show-dmx-section').disabled = !canEditDMX || !playlist || playlistBusy || playlistFileBusy;
   if (!playlistBusy) $('show-dmx-section').checked = Boolean(playlist?.showDMXSection);
   dmxFixture?.setAvailable(canUseDMX);
   $('choose-files').hidden = adminCapabilities.chooseFiles !== true;
@@ -1553,7 +1556,7 @@ function renderEditAvailability() {
     row.resetColor.disabled = pending || !row.customColor;
     row.hidden.disabled = pending || playlistBusy;
     row.sectionSelect.disabled = pending || playlistBusy || !online;
-    row.dmxSelect.disabled = !canUseDMX || pending || playlistBusy;
+    row.dmxSelect.disabled = !canEditDMX || pending || playlistBusy;
     const cue = playlist?.cues.find(c => c.id === id);
     row.volumeControls.hidden = !['audio', 'video'].includes(cue?.cache.media.kind);
     const volumeDisabled = !trackAvailable || !trackVolumeCue(id, row.volumePath) || playlistBusy && !trackVolumeSending;
@@ -2174,7 +2177,7 @@ function renderPlaylist() {
     sectionLabel.append(sectionSelect);
     const assignments = element('div', undefined, 'cue-assignments');
     assignments.append(sectionLabel);
-    const dmxLabel = element('label', () => t('DMX preset'), 'cue-section-select'), dmxSelect = element('select');
+    const dmxLabel = element('label', () => t('DMX preset'), 'cue-section-select cue-dmx-select'), dmxSelect = element('select');
     localizedAttribute(dmxSelect, 'aria-label', () => t('DMX preset for cue {0}', {0: index + 1}));
     dmxLabel.hidden = adminCapabilities.dmxFixture !== true;
     renderDMXChoice(dmxSelect, cue.dmx);

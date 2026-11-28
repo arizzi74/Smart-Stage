@@ -1,7 +1,7 @@
-Smart Stage v1.9.7 adds lighting controls to the playlist and remote on Apple Silicon Macs.
+Smart Stage v1.9.8 updates DMX controls on Apple Silicon Macs.
 
-- Choose **None**, **Black**, or a fixture or global DMX preset for each playlist item. Smart Stage applies the selection when the item starts, and playlist files keep the assignments.
-- Enable **Show DMX Section** in **Remote control** to display a scrollable row of preset buttons at the bottom of the remote. Set each global preset’s button color in **DMX Fixture**.
-- Select an existing fixture or global preset and click **Save to selected** to replace its stored levels under the same name.
+- **BLACK** is the first button in the remote DMX row, including when the active configuration has no presets.
+- Global presets have separate fade-in and fade-out settings. Enable either direction and set its duration from 0.1 to 10 seconds. Smart Stage applies the non-Master channels first, then fades the Master channels together.
+- **Show DMX Section** and playlist DMX selectors are disabled while DMXino is disconnected. Saved choices return when it reconnects.
 
 Quit and reopen Smart Stage to install this Apple Silicon update before playback.

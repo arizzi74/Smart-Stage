@@ -16,10 +16,11 @@ func TestDMXCuesAndRemotePresets(t *testing.T) {
 	global := model.DMXAction{Kind: "global", Profile: "default", Preset: "Opening"}
 	black := model.DMXAction{Kind: "black"}
 	applied := make(chan model.DMXAction, 8)
+	interruptions := 0
 	s.SetDMXControl(func(_ context.Context, action model.DMXAction) error {
 		applied <- action
 		return nil
-	})
+	}, func() { interruptions++ })
 	s.SetDMXPresets(1, []model.DMXPreset{{DMXAction: global, Color: "#21a05f"}})
 	config := s.Playlist()
 	edit := PlaylistEdit{ExpectedRevision: config.PlaylistRevision}
@@ -56,6 +57,11 @@ func TestDMXCuesAndRemotePresets(t *testing.T) {
 	}
 	if _, err := s.Play(request); err == nil {
 		t.Fatal("remote recalled a preset before opt-in")
+	}
+	blackRequest := request
+	blackRequest.RequestID, blackRequest.CueID = "dmx-black-001", "black"
+	if _, err := s.Play(blackRequest); err == nil {
+		t.Fatal("remote accepted a blackout before opt-in")
 	}
 	if _, err := play(s, "music", "dmx-music-001"); err != nil {
 		t.Fatal(err)
@@ -114,5 +120,18 @@ func TestDMXCuesAndRemotePresets(t *testing.T) {
 	request.RequestID = "dmx-deleted-001"
 	if _, err := s.Play(request); err == nil {
 		t.Fatal("remote recalled a deleted preset")
+	}
+	if _, err := s.Play(blackRequest); err != nil {
+		t.Fatalf("remote blackout should work with no saved presets: %v", err)
+	}
+	waitAction(black)
+	if ack, err := s.Play(blackRequest); err != nil || !ack.Duplicate {
+		t.Fatalf("duplicate blackout was not idempotent: %+v %v", ack, err)
+	}
+	if interruptions != 1 {
+		t.Fatalf("fade interruptions = %d, want 1", interruptions)
+	}
+	if state := s.Snapshot(true); state.ActiveCueID != "music" || state.State != "playing" {
+		t.Fatal("remote blackout interrupted playback")
 	}
 }

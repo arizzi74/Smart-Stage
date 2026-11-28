@@ -95,6 +95,7 @@ type State struct {
 	ImageCueID              string              `json:"imageCueId"`
 	BackgroundError         string              `json:"backgroundError"`
 	DMXError                string              `json:"dmxError,omitempty"`
+	DMXConnected            bool                `json:"dmxConnected,omitempty"`
 	ShowDMXSection          bool                `json:"showDMXSection,omitempty"`
 	DMXPresets              []DMXPresetView     `json:"dmxPresets,omitempty"`
 	ResolvedAudioID         string              `json:"resolvedAudioId"`
@@ -169,6 +170,7 @@ type Service struct {
 	legacyForegroundID  uint64
 	legacyStage         bool
 	dmxApply            func(context.Context, model.DMXAction) error
+	dmxInterruptFade    func()
 	dmxPresets          []DMXPresetView
 	dmxSettingsRevision uint64
 	dmxJobs             chan cueDMXJob
@@ -218,6 +220,7 @@ func (s *Service) Snapshot(admin bool) State {
 	}
 	if !admin {
 		out.DMXError = ""
+		out.DMXConnected = false
 	}
 	out.Outputs = s.config.Outputs
 	out.Stage = s.config.Stage

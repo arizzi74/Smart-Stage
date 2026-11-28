@@ -234,7 +234,8 @@ func main() {
 			slog.Warn("Could not load local DMX settings; DMX Fixture is unavailable")
 		} else {
 			defer fixture.Close()
-			service.SetDMXControl(fixture.ApplyCueDMX)
+			service.SetDMXControl(fixture.ApplyCueDMX, fixture.InterruptFade)
+			fixture.SetConnectionChanged(service.SetDMXConnected)
 			refreshDMXPresets := func() { service.SetDMXPresets(fixture.CuePresets()) }
 			fixture.SetLayoutChanged(refreshDMXPresets)
 			refreshDMXPresets()

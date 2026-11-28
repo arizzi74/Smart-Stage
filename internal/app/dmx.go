@@ -22,10 +22,20 @@ type cueDMXJob struct {
 	sequence uint64
 }
 
-func (s *Service) SetDMXControl(apply func(context.Context, model.DMXAction) error) {
+func (s *Service) SetDMXControl(apply func(context.Context, model.DMXAction) error, interruptFade func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.dmxApply = apply
+	s.dmxInterruptFade = interruptFade
+}
+
+func (s *Service) SetDMXConnected(connected bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.closed && s.state.DMXConnected != connected {
+		s.state.DMXConnected = connected
+		s.changedLocked()
+	}
 }
 
 func (s *Service) SetDMXPresets(revision uint64, presets []model.DMXPreset) {
@@ -79,14 +89,27 @@ func (s *Service) remoteDMXLocked(r PlayRequest) error {
 	if !s.config.ShowDMXSection || s.dmxApply == nil || r.Position != nil || r.Volume != nil {
 		return problem("dmx_preset_unavailable", "That DMX preset is no longer available.")
 	}
-	for _, preset := range s.dmxPresets {
-		if preset.ID == r.CueID {
-			s.triggerCueDMXLocked(cueLighting{action: preset.DMXAction, epoch: s.dmxEpoch})
-			s.changedLocked()
-			return nil
+	var action model.DMXAction
+	if r.CueID == "black" {
+		s.cancelCueDMXLocked()
+		if s.dmxInterruptFade != nil {
+			s.dmxInterruptFade()
+		}
+		action.Kind = "black"
+	} else {
+		for _, preset := range s.dmxPresets {
+			if preset.ID == r.CueID {
+				action = preset.DMXAction
+				break
+			}
 		}
 	}
-	return problem("dmx_preset_unavailable", "That DMX preset is no longer available.")
+	if action.Kind == "" {
+		return problem("dmx_preset_unavailable", "That DMX preset is no longer available.")
+	}
+	s.triggerCueDMXLocked(cueLighting{action: action, epoch: s.dmxEpoch})
+	s.changedLocked()
+	return nil
 }
 
 func (s *Service) dmxLoop() {
