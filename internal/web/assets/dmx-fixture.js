@@ -11,23 +11,38 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   const connect = find('dmx-connect');
   const start = find('dmx-start-channel');
   const disconnect = find('dmx-disconnect');
+  const profile = find('dmx-profile');
+  const fixtureList = find('dmx-fixture-list');
+  const preset = find('dmx-preset');
+  const presetName = find('dmx-new-preset');
+  const presetFadeIn = find('dmx-preset-fade-in');
+  const presetFadeOut = find('dmx-preset-fade-out');
+  const recall = find('dmx-recall');
+  const fadeIn = find('dmx-fade-in');
+  const fadeOut = find('dmx-fade-out');
+  const fadeSeconds = find('dmx-fade-seconds');
+  const edit = find('dmx-edit');
+  const fixtureName = find('dmx-fixture-name');
   const status = find('dmx-status');
   const error = find('dmx-error');
   const pending = new Map();
-  let state = {};
+  let state = {}, layout, revision;
+  let selected = '';
   let available = true;
-  let loading = false;
-  let action = '';
-  let sending = false;
-  let timer;
-  let poll;
-  let firstChannel = 1;
+  let opening = false, polling = false, action = '', sending = false;
+  let timer, poll;
+  let activeProfile, activeFixture;
 
   const faders = Array.from({length: faderCount}, (_, i) => {
-    const label = document.createElement('label');
-    label.className = 'dmx-fader';
+    const card = document.createElement('label');
+    card.className = 'dmx-fader';
     const title = document.createElement('span');
     title.id = `dmx-channel-${i + 1}`;
+    const number = document.createElement('small');
+    number.className = 'hint';
+    const master = document.createElement('span');
+    master.className = 'dmx-master';
+    localizedText(master, () => t('Master'));
     const track = document.createElement('span');
     track.className = 'dmx-fader-track';
     const slider = document.createElement('input');
@@ -39,18 +54,42 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     slider.setAttribute('aria-labelledby', title.id);
     const value = document.createElement('output');
     value.htmlFor = slider.id;
-    label.htmlFor = slider.id;
+    card.htmlFor = slider.id;
     track.append(slider);
-    label.append(title, track, value);
-    find('dmx-sliders').append(label);
+    card.append(title, number, master, track, value);
+    find('dmx-sliders').append(card);
     slider.addEventListener('input', () => {
-      const channel = firstChannel + i;
-      if (!available || !dialog.open || !state.session || action || channel > channelCount || !start.validity.valid) return;
+      if (!activeFixture || !canWrite()) return;
+      const channel = activeFixture.start + i;
+      if (channel > channelCount) return;
       pending.set(channel, slider.valueAsNumber);
       value.value = slider.value;
+      renderAvailability();
       scheduleWrite();
     });
-    return {label, title, slider, value};
+    return {card, title, number, master, slider, value};
+  });
+
+  const labelFields = Array.from({length: faderCount}, (_, i) => {
+    const label = document.createElement('label');
+    const title = document.createElement('span');
+    localizedText(title, () => t('Fader {0} label', {0: i + 1}));
+    const field = document.createElement('input');
+    field.type = 'text';
+    field.maxLength = 64;
+    field.autocomplete = 'off';
+    label.append(title, field);
+    const master = document.createElement('input');
+    master.type = 'checkbox';
+    const masterLabel = document.createElement('label');
+    masterLabel.className = 'check dmx-master-check';
+    const masterText = document.createElement('span');
+    localizedText(masterText, () => t('Master'));
+    masterLabel.append(master, masterText);
+    const group = document.createElement('div');
+    group.append(label, masterLabel);
+    find('dmx-labels').append(group);
+    return {field, master};
   });
 
   function showError(cause) {
@@ -58,32 +97,8 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     localizedText(error, () => cause ? errorText(cause) : '');
   }
 
-  function render() {
-    const connected = Boolean(state.session);
-    localizedText(status, () => {
-      if (!available) return t('Smart Stage Admin is unavailable.');
-      if (action === 'connect') return t('Testing DMXino connection…');
-      if (action === 'disconnect') return t('Disconnecting DMXino…');
-      if (loading && !connected) return t('Checking DMXino connection…');
-      if (connected) return t('Connected to DMXino at {0}', {0: state.address});
-      return state.lost ? t('DMXino connection lost. Pair again to continue.') : t('DMXino is disconnected.');
-    });
-    form.hidden = connected || loading;
-    find('dmx-mixer').hidden = !connected;
-    const disabled = !available || Boolean(action);
-    address.disabled = code.disabled = connect.disabled = disabled;
-    start.disabled = disabled;
-    disconnect.disabled = disabled || loading;
-    for (const [i, {label, title, slider, value}] of faders.entries()) {
-      const channel = firstChannel + i;
-      label.hidden = channel > channelCount;
-      slider.disabled = disabled || !connected || !start.validity.valid || label.hidden;
-      if (label.hidden || !connected) continue;
-      title.textContent = t('Ch. {0}', {0: channel});
-      const level = String(pending.get(channel) ?? state.levels[channel - 1]);
-      if (slider.value !== level) slider.value = level;
-      value.value = level;
-    }
+  function canWrite() {
+    return available && dialog.open && state.session && !action;
   }
 
   function clearWrites() {
@@ -95,27 +110,142 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   function useSnapshot(snapshot) {
     if (snapshot.session !== state.session) clearWrites();
     state = snapshot;
-    if (state.address) address.value = state.address;
+  }
+
+  function useSettings(settings, fillConnection) {
+    layout = settings.layout;
+    revision = settings.revision;
+    if (fillConnection && dialog.open) {
+      address.value = settings.connection.address;
+      code.value = settings.connection.code;
+    }
+    renderLayout();
+  }
+
+  function renderLayout(chosenPreset = '') {
+    activeProfile = layout?.profiles.find(item => item.name === layout.active);
+    const fixtures = activeProfile?.fixtures ?? [];
+    activeFixture = fixtures.find(item => item.name === selected) ?? fixtures[0];
+    selected = activeFixture?.name ?? '';
+    profile.replaceChildren(...(layout?.profiles ?? []).map(item => new Option(item.name, item.name)));
+    if (layout) profile.value = layout.active;
+    fixtureList.replaceChildren(...fixtures.map(item => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'quiet';
+      button.textContent = item.name;
+      button.setAttribute('aria-pressed', String(item.name === selected));
+      button.addEventListener('click', () => {
+        if (action || !available || selected === item.name) return;
+        selected = item.name;
+        presetName.value = '';
+        edit.open = false;
+        renderLayout();
+        fixtureList.querySelector('[aria-pressed="true"]')?.focus();
+      });
+      return button;
+    }));
+    find('dmx-mixer').hidden = !activeFixture;
+    if (activeFixture) {
+      find('dmx-active-fixture').textContent = activeFixture.name;
+      fixtureName.value = activeFixture.name;
+      start.value = String(activeFixture.start);
+      labelFields.forEach(({field, master}, i) => {
+        field.value = activeFixture.labels[i];
+        master.checked = activeFixture.masters?.[i] ?? false;
+      });
+    }
+    const presets = activeFixture?.presets ?? [];
+    preset.replaceChildren(...presets.map(item => new Option(item.name, item.name)));
+    if (presets.some(item => item.name === chosenPreset)) preset.value = chosenPreset;
+    showPresetFlags();
     render();
   }
 
+  function showPresetFlags() {
+    const saved = activeFixture?.presets.find(item => item.name === preset.value);
+    presetFadeIn.checked = Boolean(saved?.fadeIn);
+    presetFadeOut.checked = Boolean(saved?.fadeOut);
+  }
+
+  function renderAvailability() {
+    const connected = Boolean(state.session);
+    const disabled = !available || opening || Boolean(action);
+    form.hidden = connected || opening;
+    find('dmx-layout').hidden = !layout || opening;
+    address.disabled = code.disabled = connect.disabled = disabled;
+    profile.disabled = disabled;
+    for (const control of find('dmx-layout').querySelectorAll('button, input:not([type=range])')) {
+      control.disabled = disabled;
+    }
+    disconnect.hidden = !connected;
+    disconnect.disabled = disabled || sending;
+    const live = !disabled && connected && !sending && pending.size === 0;
+    preset.disabled = disabled || !activeFixture?.presets.length;
+    recall.disabled = !live || !preset.value;
+    const canFade = activeFixture?.masters?.some((master, i) => master && activeFixture.start + i <= channelCount);
+    find('dmx-fade-tools').hidden = !canFade;
+    fadeIn.disabled = !canFade || !live || !preset.value;
+    fadeOut.disabled = !canFade || !live;
+    presetName.disabled = !live;
+    presetFadeIn.disabled = presetFadeOut.disabled = disabled;
+    find('dmx-preset-form').querySelector('button').disabled = !live;
+    for (const [i, {slider}] of faders.entries()) {
+      slider.disabled = disabled || !connected || !activeFixture || activeFixture.start + i > channelCount;
+    }
+  }
+
+  function render() {
+    let message;
+    if (!available) message = t('Smart Stage Admin is unavailable.');
+    else if (action === 'connect') message = t('Testing DMXino connection…');
+    else if (action === 'disconnect') message = t('Disconnecting DMXino…');
+    else if (action === 'recall') message = t('Recalling DMX preset…');
+    else if (action === 'fade') message = t('Fading DMX master channels…');
+    else if (opening) message = t('Checking DMXino connection…');
+    else if (state.session) message = t('Connected to DMXino at {0}', {0: state.address});
+    else if (state.reconnect === 'retrying') message = t('Reconnecting to saved DMXino…');
+    else if (state.reconnect === 'timedOut') message = t('Automatic reconnection ended after 60 seconds. Press Connect to retry.');
+    else if (state.reconnect === 'rejected') message = errorText({message: state.reconnectError});
+    else if (state.lost) message = t('DMXino connection lost. Pair again to continue.');
+    else message = t('DMXino is disconnected.');
+    if (status.textContent !== message) status.textContent = message;
+    renderAvailability();
+    if (!activeFixture) return;
+    const last = Math.min(channelCount, activeFixture.start + faderCount - 1);
+    find('dmx-channel-range').textContent = t('Channels {0}–{1}', {0: activeFixture.start, 1: last});
+    for (const [i, {card, title, number, master, slider, value}] of faders.entries()) {
+      const channel = activeFixture.start + i;
+      card.hidden = channel > channelCount;
+      if (card.hidden) continue;
+      title.textContent = activeFixture.labels[i] || t('Ch. {0}', {0: channel});
+      number.textContent = activeFixture.labels[i] ? t('Ch. {0}', {0: channel}) : '';
+      master.classList.toggle('is-master', Boolean(activeFixture.masters?.[i]));
+      labelFields[i].master.setAttribute('aria-label', t('Master fader {0}', {0: i + 1}));
+      const level = pending.get(channel) ?? state.levels?.[channel - 1];
+      if (slider.valueAsNumber !== (level ?? 0)) slider.value = String(level ?? 0);
+      value.value = level === undefined ? '—' : String(level);
+    }
+  }
+
   async function refresh() {
-    if (!dialog.open || !available || loading || action || sending || pending.size) return;
-    loading = true;
+    if (!dialog.open || !available || opening || polling || action || sending || pending.size) return;
+    polling = true;
+    const previous = state;
     try {
-      useSnapshot(await api('GET', '/api/dmx'));
+      const snapshot = await api('GET', '/api/dmx');
+      if (!action && !sending && state === previous) useSnapshot(snapshot);
     } catch (cause) {
-      useSnapshot({lost: true});
-      showError(cause);
+      if (!action) showError(cause);
     } finally {
-      loading = false;
+      polling = false;
       render();
       scheduleWrite();
     }
   }
 
   function scheduleWrite() {
-    if (timer !== undefined || sending || loading || !pending.size || !dialog.open || !available || action) return;
+    if (timer !== undefined || sending || polling || !pending.size || !canWrite()) return;
     timer = setTimeout(() => {
       timer = undefined;
       void sendLevel();
@@ -123,7 +253,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   async function sendLevel() {
-    if (!dialog.open || !available || !state.session || !pending.size || action || loading) return;
+    if (!canWrite() || polling || !pending.size) return;
     const [channel, level] = pending.entries().next().value;
     const session = state.session;
     sending = true;
@@ -148,56 +278,136 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     }
   }
 
+  async function perform(kind, work) {
+    if (!available || !dialog.open || action || opening) return false;
+    action = kind;
+    showError();
+    render();
+    try {
+      await work();
+      return true;
+    } catch (cause) {
+      showError(cause);
+      return false;
+    } finally {
+      action = '';
+      render();
+      scheduleWrite();
+    }
+  }
+
+  async function editLayout(change, nextFixture = selected, nextPreset = preset.value) {
+    return perform('save', async () => {
+      const next = JSON.parse(JSON.stringify(layout));
+      const current = next.profiles.find(item => item.name === next.active);
+      change(next, current, current.fixtures.find(item => item.name === selected));
+      const saved = await api('PUT', '/api/dmx/settings', {revision, layout: next});
+      layout = saved.layout;
+      revision = saved.revision;
+      selected = nextFixture;
+      renderLayout(nextPreset);
+    });
+  }
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!dialog.open || !available || action || loading || state.session) return;
-    action = 'connect';
-    showError();
+    if (state.session) return;
     const credentials = {address: address.value.trim(), code: code.value};
-    code.value = '';
-    render();
-    try {
-      const snapshot = await api('POST', '/api/dmx/connect', credentials);
-      useSnapshot(snapshot);
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      action = '';
-      render();
-      if (dialog.open) (state.session ? start : code).focus();
-    }
+    const connected = await perform('connect', async () => {
+      useSnapshot(await api('POST', '/api/dmx/connect', credentials));
+    });
+    if (dialog.open) (connected ? disconnect : code).focus();
+    void refresh();
   });
   disconnect.addEventListener('click', async () => {
-    if (!dialog.open || !available || loading || action || !state.session) return;
-    action = 'disconnect';
+    if (!state.session || sending) return;
+    const session = state.session;
     clearWrites();
-    showError();
-    render();
-    try {
-      await api('POST', '/api/dmx/disconnect', {session: state.session});
+    await perform('disconnect', async () => {
+      await api('POST', '/api/dmx/disconnect', {session});
       useSnapshot({});
-    } catch (cause) {
-      showError(cause);
-    } finally {
-      action = '';
-      render();
-      await refresh();
-      if (dialog.open && !state.session) address.focus();
+    });
+    await refresh();
+    if (dialog.open && !state.session) address.focus();
+  });
+  profile.addEventListener('change', async () => {
+    const name = profile.value;
+    if (await editLayout(next => { next.active = name; }, '', '')) {
+      edit.open = false;
+      presetName.value = '';
+    } else if (layout) profile.value = layout.active;
+  });
+  find('dmx-copy-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const field = find('dmx-new-profile');
+    const name = field.value.trim();
+    if (await editLayout((next, current) => {
+      next.profiles.push({name, fixtures: current.fixtures});
+      next.active = name;
+    })) field.value = '';
+  });
+  find('dmx-add-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const field = find('dmx-new-fixture');
+    const name = field.value.trim();
+    if (await editLayout((_, current) => {
+      const nextChannel = Math.max(1, ...current.fixtures.map(item => item.start + faderCount));
+      current.fixtures.push({name, start: Math.min(channelCount - faderCount + 1, nextChannel), labels: Array(faderCount).fill(''), presets: []});
+    }, name, '')) {
+      field.value = '';
+      edit.open = true;
     }
   });
-  start.addEventListener('input', () => {
-    if (start.validity.valid) firstChannel = start.valueAsNumber;
-    render();
+  find('dmx-edit-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = fixtureName.value.trim();
+    const labels = labelFields.map(({field}) => field.value.trim());
+    const masters = labelFields.map(({master}) => master.checked);
+    const channel = start.valueAsNumber;
+    if (await editLayout((_, __, fixture) => {
+      Object.assign(fixture, {name, start: channel, labels, masters});
+    }, name)) edit.open = false;
   });
-  start.addEventListener('change', () => {
-    if (!start.validity.valid) start.value = String(firstChannel);
-    render();
+  find('dmx-preset-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!canWrite() || sending || pending.size || !activeFixture) return;
+    const enteredName = presetName.value.trim();
+    const existing = activeFixture.presets.find(item => item.name.toLowerCase() === enteredName.toLowerCase());
+    const name = existing?.name ?? enteredName;
+    const levels = Array.from({length: faderCount}, (_, i) => state.levels[activeFixture.start + i - 1] ?? 0);
+    const saved = {name, levels, fadeIn: presetFadeIn.checked, fadeOut: presetFadeOut.checked};
+    if (await editLayout((_, __, fixture) => {
+      const preset = fixture.presets.find(item => item.name === name);
+      if (preset) Object.assign(preset, saved);
+      else fixture.presets.push(saved);
+    }, selected, name)) presetName.value = '';
   });
+  preset.addEventListener('change', () => { showPresetFlags(); renderAvailability(); });
+  recall.addEventListener('click', async () => {
+    if (!canWrite() || sending || pending.size || !activeFixture || !preset.value) return;
+    const body = {session: state.session, revision, fixture: activeFixture.name, preset: preset.value};
+    await perform('recall', async () => {
+      useSnapshot(await api('POST', '/api/dmx/recall', body));
+    });
+    void refresh();
+  });
+  for (const [button, inToPreset] of [[fadeIn, true], [fadeOut, false]]) {
+    button.addEventListener('click', async () => {
+      if (button.disabled || !canWrite() || !fadeSeconds.reportValidity()) return;
+      const body = {session: state.session, revision, fixture: activeFixture.name,
+        preset: inToPreset ? preset.value : '', durationMs: Math.round(fadeSeconds.valueAsNumber * 1000)};
+      await perform('fade', async () => {
+        useSnapshot(await api('POST', '/api/dmx/fade', body));
+      });
+      void refresh();
+    });
+  }
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     clearInterval(poll);
     clearWrites();
     code.value = '';
+    edit.open = false;
     showError();
   });
   window.addEventListener('smartstage-languagechange', render);
@@ -205,14 +415,23 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   return {
     async open() {
       if (dialog.open) return;
+      opening = true;
       dialog.showModal();
-      const refreshDone = refresh();
       render();
-      await refreshDone;
+      try {
+        const [settings, snapshot] = await Promise.all([api('GET', '/api/dmx/settings'), api('GET', '/api/dmx')]);
+        useSnapshot(snapshot);
+        useSettings(settings, true);
+      } catch (cause) {
+        showError(cause);
+      } finally {
+        opening = false;
+        render();
+      }
       if (!dialog.open) return;
       clearInterval(poll);
-      poll = setInterval(() => { if (state.session) void refresh(); }, 2000);
-      if (document.activeElement === close) (state.session ? start : address).focus();
+      poll = setInterval(refresh, 2000);
+      if (document.activeElement === close && !state.session) address.focus();
     },
     setAvailable(next) {
       if (available === next) return;

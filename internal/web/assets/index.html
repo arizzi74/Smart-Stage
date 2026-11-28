@@ -61,16 +61,58 @@
       </label>
       <button id="dmx-connect" class="accent" type="submit" data-i18n="Test and connect">Test and connect</button>
     </form>
-    <div id="dmx-mixer" hidden>
+    <div id="dmx-layout" hidden>
       <div class="dmx-mixer-tools">
-        <label>
-          <span data-i18n="Start channel">Start channel</span>
-          <input id="dmx-start-channel" type="number" min="1" max="512" step="1" value="1" required inputmode="numeric" aria-describedby="dmx-channel-hint">
-        </label>
-        <button id="dmx-disconnect" class="quiet" type="button" data-i18n="Disconnect">Disconnect</button>
+        <label class="dmx-chooser" for="dmx-profile"><span data-i18n="Mixer configuration">Mixer configuration</span><select id="dmx-profile"></select></label>
+        <button id="dmx-disconnect" class="quiet" type="button" hidden data-i18n="Disconnect">Disconnect</button>
       </div>
-      <p id="dmx-channel-hint" class="hint" data-i18n="The first slider controls the start channel. The other sliders follow in order.">The first slider controls the start channel. The other sliders follow in order.</p>
-      <div id="dmx-sliders" class="dmx-sliders"></div>
+      <form id="dmx-copy-form" class="dmx-inline-form">
+        <label for="dmx-new-profile" class="sr-only" data-i18n="New configuration name">New configuration name</label>
+        <input id="dmx-new-profile" type="text" maxlength="64" autocomplete="off" required placeholder="New configuration name" data-i18n-attrs='{ "placeholder": "New configuration name" }'>
+        <button type="submit" class="quiet" data-i18n="Save configuration as">Save configuration as</button>
+      </form>
+      <form id="dmx-add-form" class="dmx-inline-form">
+        <label for="dmx-new-fixture" class="sr-only" data-i18n="New fixture name">New fixture name</label>
+        <input id="dmx-new-fixture" type="text" maxlength="64" autocomplete="off" required placeholder="New fixture name" data-i18n-attrs='{ "placeholder": "New fixture name" }'>
+        <button type="submit" data-i18n="Add fixture">Add fixture</button>
+      </form>
+      <nav id="dmx-fixture-list" class="dmx-fixture-list" aria-label="Fixtures" data-i18n-attrs='{ "aria-label": "Fixtures" }'></nav>
+      <section id="dmx-mixer" class="dmx-mixer" aria-labelledby="dmx-active-fixture" hidden>
+        <div class="dmx-mixer-heading"><h3 id="dmx-active-fixture"></h3><span id="dmx-channel-range" class="hint"></span></div>
+        <div id="dmx-sliders" class="dmx-sliders"></div>
+        <div class="dmx-preset-tools">
+          <label for="dmx-preset" data-i18n="Fixture presets">Fixture presets</label>
+          <div class="dmx-inline-form"><select id="dmx-preset"></select><button id="dmx-recall" type="button" class="accent" data-i18n="Recall preset">Recall preset</button></div>
+          <form id="dmx-preset-form" class="dmx-inline-form">
+            <label for="dmx-new-preset" class="sr-only" data-i18n="Preset name">Preset name</label>
+            <input id="dmx-new-preset" type="text" maxlength="64" autocomplete="off" required placeholder="Preset name" data-i18n-attrs='{ "placeholder": "Preset name" }'>
+            <button type="submit" data-i18n="Save current levels">Save current levels</button>
+            <div class="dmx-preset-options">
+              <label class="check"><input id="dmx-preset-fade-in" type="checkbox"><span data-i18n="Fade in on recall">Fade in on recall</span></label>
+              <label class="check"><input id="dmx-preset-fade-out" type="checkbox"><span data-i18n="Fade out on recall">Fade out on recall</span></label>
+              <p class="hint" data-i18n="Preset fades use Master faders and last 1 second.">Preset fades use Master faders and last 1 second.</p>
+            </div>
+          </form>
+        </div>
+        <div id="dmx-fade-tools" class="dmx-fade-tools" hidden>
+          <label><span data-i18n="Fade duration (seconds)">Fade duration (seconds)</span><input id="dmx-fade-seconds" type="number" min="0.1" max="10" step="0.1" value="1" required inputmode="decimal"></label>
+          <div class="row">
+            <button id="dmx-fade-in" type="button" data-i18n="Fade in to preset">Fade in to preset</button>
+            <button id="dmx-fade-out" type="button" data-i18n="Fade out">Fade out</button>
+          </div>
+        </div>
+        <details id="dmx-edit">
+          <summary data-i18n="Edit fixture">Edit fixture</summary>
+          <form id="dmx-edit-form">
+            <div class="dmx-edit-fields">
+              <label><span data-i18n="Fixture name">Fixture name</span><input id="dmx-fixture-name" type="text" maxlength="64" autocomplete="off" required></label>
+              <label><span data-i18n="Start channel">Start channel</span><input id="dmx-start-channel" type="number" min="1" max="512" step="1" required inputmode="numeric"></label>
+            </div>
+            <div id="dmx-labels" class="dmx-edit-fields"></div>
+            <button type="submit" data-i18n="Save fixture">Save fixture</button>
+          </form>
+        </details>
+      </section>
     </div>
   </dialog>
   <dialog id="playlist-load-confirm" aria-labelledby="playlist-load-heading" aria-describedby="playlist-load-description"><h2 id="playlist-load-heading" data-i18n="Load a playlist?">Load a playlist?</h2><p id="playlist-load-description" data-i18n="Loading replaces the current playlist and stage settings, including unsaved stage changes. Save a playlist file first if you want to keep this show. Media files, outputs and connection settings are not changed.">Loading replaces the current playlist and stage settings, including unsaved stage changes. Save a playlist file first if you want to keep this show. Media files, outputs and connection settings are not changed.</p><div class="row"><button id="playlist-load-cancel" class="quiet" type="button" autofocus data-i18n="Cancel">Cancel</button><button id="playlist-load-continue" class="accent" type="button" data-i18n="Choose playlist…">Choose playlist…</button></div></dialog>

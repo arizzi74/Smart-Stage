@@ -379,7 +379,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.languageRequest(w, r)
 	case "GET /api/gateway", "PUT /api/gateway", "POST /api/gateway/reconnect":
 		a.gatewayRequest(w, r)
-	case "GET /api/dmx", "POST /api/dmx/connect", "PUT /api/dmx/channel", "POST /api/dmx/disconnect":
+	case "GET /api/dmx", "POST /api/dmx/connect", "PUT /api/dmx/channel", "POST /api/dmx/disconnect",
+		"GET /api/dmx/settings", "PUT /api/dmx/settings", "POST /api/dmx/recall", "POST /api/dmx/fade":
 		a.dmxRequest(w, r)
 	case "POST /api/quit", "POST /api/admin-presence", "POST /api/choose-files":
 		a.lifecycleRequest(w, r)

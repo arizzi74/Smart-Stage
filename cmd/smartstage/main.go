@@ -229,9 +229,13 @@ func main() {
 		defer local.disable()
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
-		fixture := dmxino.New(ctx)
-		defer fixture.Close()
-		adminAPI.SetDMXFixture(fixture)
+		fixture, err := dmxino.Open(ctx, *configDir)
+		if err != nil {
+			slog.Warn("Could not load local DMX settings; DMX Fixture is unavailable")
+		} else {
+			defer fixture.Close()
+			adminAPI.SetDMXFixture(fixture)
+		}
 		adminAPI.SetQuit(cancel)
 		adminAPI.SetChooseFiles(platform.DesktopChooseFiles, platform.DesktopCanChooseFiles)
 		playlistFiles := playlistfile.New(service, platform.DesktopChoosePlaylist, platform.DesktopCanChoosePlaylists)

@@ -24,6 +24,7 @@ const (
 	status         = 2
 	writeChannel   = 4
 	readUniverse   = 5
+	writeUniverse  = 6
 	revoke         = 8
 	packetOverhead = 4 + chacha20poly1305.Overhead
 )

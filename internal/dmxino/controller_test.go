@@ -130,6 +130,11 @@ func firmware(t *testing.T, corruptProof bool, levels *[512]byte, commands chan 
 				levels[binary.BigEndian.Uint16(command[1:])-1] = command[3]
 			case 5:
 				result = append(result, levels[:]...)
+			case 6:
+				if len(command) != 513 {
+					t.Errorf("Unexpected universe packet length: %d", len(command))
+				}
+				copy(levels[:], command[1:])
 			case 8:
 				paired = false
 			default:

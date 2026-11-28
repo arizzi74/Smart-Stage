@@ -19,6 +19,7 @@ type Controller struct {
 	done   chan struct{}
 	client *http.Client
 
+	pairing sync.Mutex
 	mu      sync.Mutex
 	session *session
 	id      uint64
@@ -27,14 +28,12 @@ type Controller struct {
 }
 
 type Snapshot struct {
-	Session uint64          `json:"session,omitempty"`
-	Address string          `json:"address,omitempty"`
-	Levels  *[Channels]byte `json:"levels,omitempty"`
-	Lost    bool            `json:"lost,omitempty"`
-}
-
-func New(ctx context.Context) *Controller {
-	return newController(ctx, newHTTPClient())
+	Session        uint64          `json:"session,omitempty"`
+	Address        string          `json:"address,omitempty"`
+	Levels         *[Channels]byte `json:"levels,omitempty"`
+	Lost           bool            `json:"lost,omitempty"`
+	Reconnect      string          `json:"reconnect,omitempty"`
+	ReconnectError string          `json:"reconnectError,omitempty"`
 }
 
 func newController(ctx context.Context, client *http.Client) *Controller {
@@ -89,19 +88,27 @@ func (c *Controller) Snapshot() Snapshot {
 	return c.snapshot()
 }
 
-func (c *Controller) Connect(ctx context.Context, address, pin string) (Snapshot, error) {
+func validateConnection(address, pin string) (netip.Addr, error) {
 	ip, err := netip.ParseAddr(strings.TrimSpace(address))
 	if err != nil || !ip.Is4() || !(ip.IsPrivate() || ip.IsLinkLocalUnicast()) {
-		return Snapshot{}, ErrAddress
+		return netip.Addr{}, ErrAddress
 	}
 	if len(pin) != 6 || strings.ContainsFunc(pin, func(r rune) bool { return r < '0' || r > '9' }) {
-		return Snapshot{}, ErrPIN
+		return netip.Addr{}, ErrPIN
 	}
-	if !c.mu.TryLock() {
+	return ip, nil
+}
+
+func (c *Controller) Connect(ctx context.Context, address, pin string) (Snapshot, error) {
+	ip, err := validateConnection(address, pin)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if !c.pairing.TryLock() {
 		return Snapshot{}, ErrBusy
 	}
-	defer c.mu.Unlock()
-	if c.session != nil {
+	defer c.pairing.Unlock()
+	if c.Snapshot().Session != 0 {
 		return Snapshot{}, ErrBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -131,9 +138,59 @@ func (c *Controller) Connect(ctx context.Context, address, pin string) (Snapshot
 	if err := s.keepalive(ctx, c.client); err != nil {
 		return Snapshot{}, err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ctx.Err() != nil || ctx.Err() != nil {
+		release, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, _ = s.command(release, c.client, []byte{revoke}, 0)
+		cancel()
+		return Snapshot{}, ErrSession
+	}
 	copy(c.levels[:], levels)
 	c.id++
 	c.session, c.lost = s, false
+	return c.snapshot(), nil
+}
+
+// Recall writes the fixture's channels in one universe update, preserving
+// the controller's current levels on every channel outside the fixture.
+func (c *Controller) recall(ctx context.Context, id uint64, start int, levels []int) (Snapshot, error) {
+	return c.changeLevels(ctx, id, true, func(universe *[Channels]byte) {
+		for i, value := range levels[:min(len(levels), Channels-start+1)] {
+			universe[start+i-1] = byte(value)
+		}
+	})
+}
+
+func (c *Controller) changeLevels(ctx context.Context, id uint64, readCurrent bool, change func(*[Channels]byte)) (Snapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session == nil || id != c.id || ctx.Err() != nil || c.ctx.Err() != nil {
+		return Snapshot{}, ErrSession
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.ctx, cancel)
+	defer stop()
+	defer cancel()
+
+	universe := c.levels
+	var err error
+	if readCurrent {
+		var readback []byte
+		readback, err = c.session.command(ctx, c.client, []byte{readUniverse}, Channels)
+		copy(universe[:], readback)
+	}
+	if err == nil && change != nil {
+		change(&universe)
+		_, err = c.session.command(ctx, c.client, append([]byte{writeUniverse}, universe[:]...), 0)
+	}
+	if err != nil {
+		if !errors.Is(err, ErrOutput) && c.ctx.Err() == nil {
+			c.session, c.lost = nil, true
+		}
+		return Snapshot{}, err
+	}
+	c.levels = universe
 	return c.snapshot(), nil
 }
 

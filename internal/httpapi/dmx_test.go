@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -13,17 +14,25 @@ import (
 )
 
 type testDMXFixture struct {
-	state dmxino.Snapshot
-	calls int
+	*dmxino.Mixer
+	state      dmxino.Snapshot
+	connection dmxino.Connection
+	calls      int
 }
 
 func (f *testDMXFixture) Snapshot() dmxino.Snapshot { return f.state }
+func (f *testDMXFixture) Settings() dmxino.Settings {
+	settings := f.Mixer.Settings()
+	settings.Connection = f.connection
+	return settings
+}
 func (f *testDMXFixture) Connect(_ context.Context, address, code string) (dmxino.Snapshot, error) {
 	f.calls++
 	if code != "012345" {
 		return dmxino.Snapshot{}, dmxino.ErrDenied
 	}
 	f.state = dmxino.Snapshot{Session: 7, Address: address, Levels: &[512]byte{511: 210}}
+	f.connection = dmxino.Connection{Address: address, Code: code}
 	return f.state, nil
 }
 func (f *testDMXFixture) Write(_ context.Context, session uint64, channel, level int) error {
@@ -46,7 +55,12 @@ func TestDMXFixtureAdminRoutes(t *testing.T) {
 	admin, _ := authn.LocalAdmin("")
 	remote, _ := authn.PairCommand(authn.CommandToken(), "dmx-remote")
 	command := NewCommand(service, authn, web.Handler(), []string{"127.0.0.1"}, 8787)
-	fixture := &testDMXFixture{}
+	mixer, err := dmxino.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(mixer.Close)
+	fixture := &testDMXFixture{Mixer: mixer}
 	api.SetDMXFixture(fixture)
 	command.SetDMXFixture(fixture)
 	for _, tc := range []struct {
@@ -78,6 +92,23 @@ func TestDMXFixtureAdminRoutes(t *testing.T) {
 	var state dmxino.Snapshot
 	if res.Code != 200 || strings.Contains(res.Body.String(), "012345") || json.Unmarshal(res.Body.Bytes(), &state) != nil || state.Session != 7 || state.Levels == nil || state.Levels[511] != 210 {
 		t.Fatal("Admin did not get the requested levels or received the pairing code")
+	}
+	res = request(api, "GET", "/api/dmx/settings", "", admin, "")
+	var settings dmxino.Settings
+	if res.Code != 200 || res.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(res.Body.Bytes(), &settings) != nil ||
+		settings.Connection.Code != "012345" || settings.Layout.Active != dmxino.DefaultProfile {
+		t.Fatal("loopback Admin could not prefill saved pairing settings")
+	}
+	for _, res := range []*httptest.ResponseRecorder{
+		request(command, "GET", "/api/dmx/settings", "", remote, ""),
+		request(api, "GET", "/api/dmx/settings", "", auth.Session{}, ""),
+		request(api, "GET", "/api/dmx/settings", "", admin, "https://example.test"),
+		request(api, "GET", "/api/dmx", "", admin, ""),
+		request(api, "GET", "/api/state", "", admin, ""),
+	} {
+		if strings.Contains(res.Body.String(), "012345") {
+			t.Fatal("saved pairing code escaped its local settings endpoint")
+		}
 	}
 	if res := request(api, "PUT", "/api/dmx/channel", `{"session":7,"channel":512,"level":0}`, admin, origin); res.Code != 200 || fixture.state.Levels[511] != 0 {
 		t.Fatal("Admin could not set channel 512 to zero")
