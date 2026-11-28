@@ -23,6 +23,7 @@ import (
 	"smartstage/internal/auth"
 	"smartstage/internal/browseropen"
 	"smartstage/internal/cloudflared"
+	"smartstage/internal/dmxino"
 	"smartstage/internal/files"
 	"smartstage/internal/httpapi"
 	"smartstage/internal/identity"
@@ -228,6 +229,9 @@ func main() {
 		defer local.disable()
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
+		fixture := dmxino.New(ctx)
+		defer fixture.Close()
+		adminAPI.SetDMXFixture(fixture)
 		adminAPI.SetQuit(cancel)
 		adminAPI.SetChooseFiles(platform.DesktopChooseFiles, platform.DesktopCanChooseFiles)
 		playlistFiles := playlistfile.New(service, platform.DesktopChoosePlaylist, platform.DesktopCanChoosePlaylists)

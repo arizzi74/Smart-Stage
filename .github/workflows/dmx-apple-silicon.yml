@@ -1,0 +1,37 @@
+name: DMX Fixture for Apple Silicon
+on:
+  push:
+    branches: [feature/dmx-fixture]
+permissions:
+  contents: read
+jobs:
+  mac-apple-silicon:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Verify DMXino pairing, channel control and Admin access
+        run: go test -race ./internal/dmxino ./internal/httpapi
+      - name: Build the Apple Silicon app
+        run: bash scripts/build.sh darwin arm64
+      - name: Verify package and launch on macOS
+        run: |
+          lipo -verify_arch arm64 dist/smartstage-darwin-arm64
+          lipo -verify_arch arm64 'dist/macos-arm64/Smart Stage.app/Contents/MacOS/SmartStageLauncher'
+          python3 scripts/verify-download.py --version dev --os darwin --arch arm64 \
+            --archive dist/smartstage-darwin-arm64.zip --destination dist/extracted-darwin-arm64 --smoke
+          python3 scripts/verify-icons.py dist/smartstage-darwin-arm64 --finder-launch
+          cp dist/smartstage-darwin-arm64.app.zip dist/smartstage-dmx-darwin-arm64.app.zip
+          cd dist
+          shasum -a 256 smartstage-dmx-darwin-arm64.app.zip > smartstage-dmx-darwin-arm64.app.zip.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: smartstage-dmx-apple-silicon
+          path: |
+            dist/smartstage-dmx-darwin-arm64.app.zip
+            dist/smartstage-dmx-darwin-arm64.app.zip.sha256
+          if-no-files-found: error

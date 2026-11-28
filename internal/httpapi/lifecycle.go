@@ -39,10 +39,12 @@ func (a *API) addCapabilities(reply map[string]any) {
 	choose, available := a.chooseFiles, a.canChooseFiles
 	language := a.language
 	playlistFiles := a.playlistFiles
+	dmxFixture := a.dmxFixture
 	a.mu.RUnlock()
 	reply["capabilities"] = map[string]bool{
 		"chooseFiles":   choose != nil && available != nil && available(),
 		"playlistFiles": playlistFiles != nil && playlistFiles.Available(),
+		"dmxFixture":    dmxFixture != nil,
 	}
 	if language != nil {
 		reply["language"] = language.Snapshot()

@@ -48,6 +48,7 @@ with (contents / "Info.plist").open("wb") as f:
         "LSMinimumSystemVersion": "12.0",
         "LSUIElement": False,
         "NSHighResolutionCapable": True,
+        "NSLocalNetworkUsageDescription": "Smart Stage uses your local network to connect to your DMXino lighting controller.",
         # WKWebView only navigates to the loopback Admin origin. macOS 14+
         # requires an explicit exception for HTTP IP addresses; older supported
         # versions allow local IP loads. Keep Internet ATS protections enabled.

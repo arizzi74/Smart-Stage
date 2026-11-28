@@ -57,6 +57,7 @@ type API struct {
 	canChooseFiles func() bool
 	language       *locale.Manager
 	playlistFiles  PlaylistFiles
+	dmxFixture     DMXFixture
 }
 
 // New defaults to the loopback-only Admin handler. A network controller must use
@@ -246,7 +247,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
-		if a.role == "command" && (r.URL.Path == "/assets/playlist-sorter.js" || r.URL.Path == "/assets/playlist-sorter.css") {
+		if a.role == "command" && (r.URL.Path == "/assets/playlist-sorter.js" || r.URL.Path == "/assets/playlist-sorter.css" || r.URL.Path == "/assets/dmx-fixture.js") {
 			http.NotFound(w, r)
 			return
 		}
@@ -378,6 +379,8 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.languageRequest(w, r)
 	case "GET /api/gateway", "PUT /api/gateway", "POST /api/gateway/reconnect":
 		a.gatewayRequest(w, r)
+	case "GET /api/dmx", "POST /api/dmx/connect", "PUT /api/dmx/channel", "POST /api/dmx/disconnect":
+		a.dmxRequest(w, r)
 	case "POST /api/quit", "POST /api/admin-presence", "POST /api/choose-files":
 		a.lifecycleRequest(w, r)
 	case "GET /api/update", "POST /api/update/check", "POST /api/update/install":

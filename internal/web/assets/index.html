@@ -19,7 +19,7 @@
     <nav id="remote-section-tabs" class="remote-section-tabs" role="tablist" aria-label="Playlist sections" data-i18n-attrs="{&quot;aria-label&quot;:&quot;Playlist sections&quot;}" hidden></nav>
   </header>
   <main>
-    <div id="page-title" class="page-title"><div><p class="eyebrow" data-i18n="HOST PLAYBACK · REMOTE CONTROL">HOST PLAYBACK · REMOTE CONTROL</p><h1 id="page-heading" data-i18n="Set the stage">Set the stage</h1></div><div class="app-actions"><button id="quit-app" class="quiet" type="button" disabled data-i18n="Quit Smart Stage">Quit Smart Stage</button><p class="hint" data-i18n="Stops playback and closes the app.">Stops playback and closes the app.</p></div></div>
+    <div id="page-title" class="page-title"><div><p class="eyebrow" data-i18n="HOST PLAYBACK · REMOTE CONTROL">HOST PLAYBACK · REMOTE CONTROL</p><h1 id="page-heading" data-i18n="Set the stage">Set the stage</h1></div><div class="app-actions"><button id="open-dmx-fixture" type="button" hidden disabled data-i18n="DMX Fixture">DMX Fixture</button> <button id="quit-app" class="quiet" type="button" disabled data-i18n="Quit Smart Stage">Quit Smart Stage</button><p class="hint" data-i18n="Stops playback and closes the app.">Stops playback and closes the app.</p></div></div>
     <p id="notice" class="notice" role="status" aria-live="polite" aria-atomic="true"></p>
     <p id="playback-error" class="error" role="alert" hidden></p>
     <section id="app-closed" class="panel" role="status" hidden><h1 data-i18n="Smart Stage is closed">Smart Stage is closed</h1><p class="hint" data-i18n="Open Smart Stage again to reconnect this page.">Open Smart Stage again to reconnect this page.</p></section>
@@ -42,6 +42,37 @@
     <label class="sr-only" for="seek-range" data-i18n="Playback position">Playback position</label><input id="seek-range" type="range" min="0" max="1" step="0.1" value="0" disabled aria-describedby="seek-status">
   </section>
   <div id="seek-preview" class="seek-preview" aria-hidden="true"><span id="seek-preview-time">0:00</span></div>
+  <dialog id="dmx-fixture" aria-labelledby="dmx-fixture-heading">
+    <div class="dmx-dialog-heading">
+      <h2 id="dmx-fixture-heading" data-i18n="DMX Fixture">DMX Fixture</h2>
+      <button id="dmx-close" class="quiet" type="button" data-i18n="Close">Close</button>
+    </div>
+    <p id="dmx-status" class="hint" role="status" aria-live="polite"></p>
+    <p id="dmx-error" class="error" role="alert" hidden></p>
+    <form id="dmx-connect-form" hidden>
+      <p class="hint" data-i18n="Enter the IP address and six-digit code shown on DMXino.">Enter the IP address and six-digit code shown on DMXino.</p>
+      <label>
+        <span data-i18n="Controller IP address">Controller IP address</span>
+        <input id="dmx-address" type="text" placeholder="192.168.1.100" required maxlength="15" autocomplete="off" spellcheck="false" autocapitalize="none">
+      </label>
+      <label>
+        <span data-i18n="DMXino pairing code">DMXino pairing code</span>
+        <input id="dmx-code" type="password" inputmode="numeric" autocomplete="off" required minlength="6" maxlength="6" pattern="[0-9]{6}">
+      </label>
+      <button id="dmx-connect" class="accent" type="submit" data-i18n="Test and connect">Test and connect</button>
+    </form>
+    <div id="dmx-mixer" hidden>
+      <div class="dmx-mixer-tools">
+        <label>
+          <span data-i18n="Start channel">Start channel</span>
+          <input id="dmx-start-channel" type="number" min="1" max="512" step="1" value="1" required inputmode="numeric" aria-describedby="dmx-channel-hint">
+        </label>
+        <button id="dmx-disconnect" class="quiet" type="button" data-i18n="Disconnect">Disconnect</button>
+      </div>
+      <p id="dmx-channel-hint" class="hint" data-i18n="The first slider controls the start channel. The other sliders follow in order.">The first slider controls the start channel. The other sliders follow in order.</p>
+      <div id="dmx-sliders" class="dmx-sliders"></div>
+    </div>
+  </dialog>
   <dialog id="playlist-load-confirm" aria-labelledby="playlist-load-heading" aria-describedby="playlist-load-description"><h2 id="playlist-load-heading" data-i18n="Load a playlist?">Load a playlist?</h2><p id="playlist-load-description" data-i18n="Loading replaces the current playlist and stage settings, including unsaved stage changes. Save a playlist file first if you want to keep this show. Media files, outputs and connection settings are not changed.">Loading replaces the current playlist and stage settings, including unsaved stage changes. Save a playlist file first if you want to keep this show. Media files, outputs and connection settings are not changed.</p><div class="row"><button id="playlist-load-cancel" class="quiet" type="button" autofocus data-i18n="Cancel">Cancel</button><button id="playlist-load-continue" class="accent" type="button" data-i18n="Choose playlist…">Choose playlist…</button></div></dialog>
   <dialog id="pairing" aria-labelledby="pair-heading"><form id="pair-form"><label class="language-control"><span data-i18n="Language">Language</span><select id="pair-language-mode"><option value="system" data-i18n="System">System</option><option value="en" data-i18n="English">English</option><option value="it" data-i18n="Italiano">Italiano</option></select></label><p class="eyebrow" data-i18n="CONNECT TO YOUR STAGE">CONNECT TO YOUR STAGE</p><h2 id="pair-heading" data-i18n="Connect remote control">Connect remote control</h2><p id="pair-guidance" data-i18n="Scan the QR code or open the remote control link shown in Admin on the host computer. You can also enter its eight-digit connection code below.">Scan the QR code or open the remote control link shown in Admin on the host computer. You can also enter its eight-digit connection code below.</p><label><span id="pair-key-label" data-i18n="Connection code">Connection code</span><input id="pair-key" type="text" inputmode="numeric" autocomplete="off" required minlength="8" maxlength="8" pattern="[0-9]{8}"></label><p id="pair-error" class="error" role="alert" hidden></p><button class="accent" type="submit" data-i18n="Connect">Connect</button><p id="pair-network-hint" class="hint" data-i18n="Keep the host and this device on the same trusted network.">Keep the host and this device on the same trusted network.</p></form></dialog>
 </body>

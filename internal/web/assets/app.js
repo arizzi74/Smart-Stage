@@ -39,6 +39,7 @@ let presenceBusy = false, quitBusy = false, appClosed = false, reloadingAdmin = 
 let adminCapabilities = {}, chooseFilesBusy = false;
 let playlistFileBusy = false, playlistFileRevision = 0;
 let playlistSorter = null, playlistSorterPromise = null, playlistSortOpening = false;
+let dmxFixture = null, dmxFixtureOpening = false;
 let remoteLinks = [], selectedRemoteURL = '', remoteRefresh = false;
 let gateway = null, gatewayDirty = false, gatewayFieldsDirty = false, gatewayBusy = false, gatewayRefresh = false, gatewaySequence = 0;
 let updateStatus = null, updateBusy = false, updatePreparing = false, updatePollAt = 0;
@@ -1464,6 +1465,10 @@ function renderEditAvailability() {
   pruneTrackVolumes();
   renderGateway();
   $('quit-app').disabled = !online || role !== 'admin' || quitBusy || appClosed || reloadingAdmin;
+  const canUseDMX = dmxFixtureAvailable();
+  $('open-dmx-fixture').hidden = adminCapabilities.dmxFixture !== true;
+  $('open-dmx-fixture').disabled = !canUseDMX || dmxFixtureOpening;
+  dmxFixture?.setAvailable(canUseDMX);
   $('choose-files').hidden = adminCapabilities.chooseFiles !== true;
   $('choose-files').disabled = !online || role !== 'admin' || chooseFilesBusy || quitBusy || appClosed || updatePending() || playlistBusy || playlistFileBusy;
   const fileUnavailable = !online || role !== 'admin' || !playlist || playlistBusy || playlistFileBusy || chooseFilesBusy || quitBusy || appClosed || reloadingAdmin || updatePending();
@@ -1872,6 +1877,29 @@ $('sort-playlist').addEventListener('click', async () => {
   } finally { playlistSortOpening = false; renderEditAvailability(); }
 });
 window.addEventListener('smartstage-languagechange', () => playlistSorter?.refreshLanguage());
+function dmxFixtureAvailable() {
+  return adminPage && adminCapabilities.dmxFixture === true && online && role === 'admin' &&
+    !quitBusy && !appClosed && !reloadingAdmin && !updatePending();
+}
+$('open-dmx-fixture').addEventListener('click', async () => {
+  if (!dmxFixtureAvailable() || dmxFixtureOpening) return;
+  dmxFixtureOpening = true;
+  renderEditAvailability();
+  try {
+    if (!dmxFixture) {
+      const {createDMXFixture} = await import('./dmx-fixture.js');
+      dmxFixture = createDMXFixture({api, t, localizedText, errorText});
+    }
+    const available = dmxFixtureAvailable();
+    dmxFixture.setAvailable(available);
+    if (available) await dmxFixture.open();
+  } catch {
+    notify(() => t('Could not open DMX Fixture. Try again.'), true);
+  } finally {
+    dmxFixtureOpening = false;
+    renderEditAvailability();
+  }
+});
 function fileDropMessage(message, error = false) {
   localizedText($('file-drop-message'), () => message);
   $('file-drop-message').classList.toggle('error', error);
@@ -2213,7 +2241,7 @@ async function setStageOutput(enabled) {
 for (const [id, enabled] of [['enable-stage', true], ['disable-stage', false]]) $(id).addEventListener('click', () => { void setStageOutput(enabled); });
 $('remote-stage').addEventListener('click', () => { void setStageOutput(!state?.stageEnabled); });
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.repeat || !csrf || !online || $('pairing').open || $('playlist-load-confirm').open || playlistSorter?.isOpen()) return;
+  if (event.key !== 'Escape' || event.repeat || !csrf || !online || $('pairing').open || $('playlist-load-confirm').open || $('dmx-fixture').open || playlistSorter?.isOpen()) return;
   event.preventDefault(); cancelSeekGesture(); renderSeek(); cancelMasterVolume(true);
   ++masterVolumeStopPending; renderMasterVolume();
   const sequence = ++controlSequence;
