@@ -1,37 +1,151 @@
-name: DMX Fixture for Apple Silicon
+name: Publish DMX Fixture for Apple Silicon
 on:
   push:
-    branches: [feature/dmx-fixture]
+    tags: [v1.9.3]
 permissions:
   contents: read
 jobs:
-  mac-apple-silicon:
+  build:
     runs-on: macos-15
     timeout-minutes: 20
+    env:
+      VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.11'
           cache: false
-      - name: Verify DMXino pairing, channel control and Admin access
-        run: go test -race ./internal/dmxino ./internal/httpapi
-      - name: Build the Apple Silicon app
+      - name: Test DMXino, Admin access and release discovery
+        run: go test -race ./internal/dmxino ./internal/httpapi ./internal/update
+      - name: Build Apple Silicon archives
         run: bash scripts/build.sh darwin arm64
-      - name: Verify package and launch on macOS
+      - name: Verify native architecture, package and launch
         run: |
           test "$(lipo -archs dist/smartstage-darwin-arm64)" = arm64
           test "$(lipo -archs 'dist/macos-arm64/Smart Stage.app/Contents/MacOS/SmartStageLauncher')" = arm64
-          python3 scripts/verify-download.py --version dev --os darwin --arch arm64 \
+          go version -m dist/smartstage-darwin-arm64 | tee dist/build-metadata.txt
+          grep -F "vcs.revision=$GITHUB_SHA" dist/build-metadata.txt
+          grep -F 'vcs.modified=false' dist/build-metadata.txt
+          awk -v version="$VERSION" '$1 == "mod" && $2 == "smartstage" && $3 == version { found = 1 } END { exit !found }' dist/build-metadata.txt
+          python3 scripts/verify-download.py --version "$VERSION" --os darwin --arch arm64 \
             --archive dist/smartstage-darwin-arm64.zip --destination dist/extracted-darwin-arm64 --smoke
           python3 scripts/verify-icons.py dist/smartstage-darwin-arm64 --finder-launch
-          cp dist/smartstage-darwin-arm64.app.zip dist/smartstage-dmx-darwin-arm64.app.zip
-          cd dist
-          shasum -a 256 smartstage-dmx-darwin-arm64.app.zip > smartstage-dmx-darwin-arm64.app.zip.sha256
+      - name: Scan the Apple Silicon executable
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
+          "$(go env GOPATH)/bin/govulncheck" -mode=binary -scan=package dist/smartstage-darwin-arm64
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: smartstage-dmx-apple-silicon
+          name: apple-silicon-release
           path: |
-            dist/smartstage-dmx-darwin-arm64.app.zip
-            dist/smartstage-dmx-darwin-arm64.app.zip.sha256
+            dist/smartstage-darwin-arm64.zip
+            dist/smartstage-darwin-arm64.zip.sha256
+            dist/smartstage-darwin-arm64.app.zip
+            dist/smartstage-darwin-arm64.app.zip.sha256
           if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: apple-silicon-release
+          path: dist
+      - name: Publish the stable Apple Silicon update
+        run: |
+          (cd dist && sha256sum -c smartstage-darwin-arm64.zip.sha256 smartstage-darwin-arm64.app.zip.sha256)
+          gh release create "$VERSION" \
+            dist/smartstage-darwin-arm64.zip dist/smartstage-darwin-arm64.zip.sha256 \
+            dist/smartstage-darwin-arm64.app.zip dist/smartstage-darwin-arm64.app.zip.sha256 \
+            --verify-tag --latest=false --title "Smart Stage $VERSION (Apple Silicon)" \
+            --notes-file docs/release-notes.md
+      - name: Refresh the public update manifest
+        # The optional required-release input expects the full desktop matrix.
+        # This workflow checks its exact Apple Silicon assets after deployment.
+        run: gh workflow run site.yml --ref main
+      - name: Wait for the platform-specific update in the public manifest
+        run: |
+          python3 - "$VERSION" <<'PY'
+          import runpy, sys, time
+          manifest = runpy.run_path('scripts/update-manifest.py')
+          version = sys.argv[1]
+          expected = {base + suffix for base in ('smartstage-darwin-arm64.zip', 'smartstage-darwin-arm64.app.zip')
+                      for suffix in ('', '.sha256')}
+          deadline = time.monotonic() + 600
+          while True:
+              try:
+                  published = manifest['published_manifest'](None, 0)
+                  entry = next(item for item in published['releases'] if item['tag_name'] == version)
+                  assert not entry['draft'] and not entry['prerelease'], entry
+                  assert {asset['name'] for asset in entry['assets']} == expected, entry
+                  print(f'Public updater can discover {version} for Apple Silicon')
+                  break
+              except (RuntimeError, StopIteration):
+                  if time.monotonic() >= deadline:
+                      raise
+                  time.sleep(10)
+          PY
+  verify-upgrade:
+    needs: publish
+    runs-on: macos-15
+    timeout-minutes: 15
+    concurrency:
+      group: smartstage-public-updater-darwin-arm64
+      cancel-in-progress: false
+    env:
+      VERSION: ${{ github.ref_name }}
+      PREVIOUS_VERSION: v1.9.2
+      PREVIOUS_SOURCE: cf527c002bdc50300234fbdc7307bf97f80a7e23
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Verify the previous published app bundle
+        run: |
+          path=dist/update-fixture
+          mkdir -p "$path"
+          archive=smartstage-darwin-arm64.app.zip
+          base="https://github.com/arizzi74/Smart-Stage/releases/download/$PREVIOUS_VERSION"
+          curl -fLsS "$base/$archive" -o "$path/$archive"
+          curl -fLsS "$base/$archive.sha256" -o "$path/$archive.sha256"
+          (cd "$path" && shasum -a 256 -c "$archive.sha256")
+          python3 - "$path" "$archive" <<'PY'
+          import hashlib, json, os, sys, zipfile
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          original = root / sys.argv[2]
+          with zipfile.ZipFile(original) as bundle:
+              core = bundle.read('Smart Stage.app/Contents/MacOS/smartstage')
+          fixture = root / 'fixture-darwin-arm64.app.zip'
+          original.rename(fixture)
+          (root / 'previous-core').write_bytes(core)
+          (root / 'fixture.json').write_text(json.dumps({
+              'version': os.environ['PREVIOUS_VERSION'], 'target': 'darwin/arm64',
+              'sourceSHA': os.environ['PREVIOUS_SOURCE'], 'archive': fixture.name,
+              'archiveSHA256': hashlib.sha256(fixture.read_bytes()).hexdigest(),
+              'executableSHA256': hashlib.sha256(core).hexdigest(),
+          }))
+          PY
+          go version -m "$path/previous-core" | grep -F "vcs.revision=$PREVIOUS_SOURCE"
+      - name: Verify automatic replacement and DMX availability
+        run: |
+          python3 scripts/verify-auto-update.py --version "$VERSION" --os darwin --arch arm64 \
+            --fixture dist/update-fixture --fixture-version "$PREVIOUS_VERSION" \
+            --fixture-source "$PREVIOUS_SOURCE" --require-admin-capability dmxFixture \
+            --output dist/dmx-upgrade-verification
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: apple-silicon-updater-verification
+          path: dist/dmx-upgrade-verification/result.json
+          if-no-files-found: warn

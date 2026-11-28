@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Exercise production startup updates on an ephemeral native CI runner.
 
-The fixture is the release's exact source, built as v0.0.0-preview.1. It uses
+The default fixture is the release's exact source, built as v0.0.0-preview.1.
+A previous published build can be supplied with its version. The test uses
 the real public update source, GitHub downloads and updater. There is no alternate feed,
 transport, helper or startup acknowledgement. Gateway mode is the default;
 updates must leave incoming LAN access closed without firewall authorization.
@@ -255,10 +256,10 @@ def seed_show(config, media):
     return show
 
 
-def prepare_fixture(fixture, installation, target_os, arch, report, fixture_source=None):
+def prepare_fixture(fixture, installation, target_os, arch, report, fixture_source, fixture_version):
     manifest = json.loads((fixture / "fixture.json").read_text())
     name = f"fixture-{target_os}-{arch}{'.app.zip' if target_os == 'darwin' else '.zip'}"
-    assert manifest["version"] == FIXTURE_VERSION and manifest["target"] == f"{target_os}/{arch}", manifest
+    assert manifest["version"] == fixture_version and manifest["target"] == f"{target_os}/{arch}", manifest
     assert manifest["archive"] == name, manifest
     expected_source = fixture_source or os.environ.get("GITHUB_SHA")
     if expected_source:
@@ -283,7 +284,7 @@ def prepare_fixture(fixture, installation, target_os, arch, report, fixture_sour
         target = core
     assert digest(core) == manifest["executableSHA256"], "Fixture core checksum mismatch"
     version = run([str(core), "--version"]).stdout.strip()
-    assert f" {FIXTURE_VERSION} " in version and version.endswith(f"{target_os}/{arch}"), version
+    assert f" {fixture_version} " in version and version.endswith(f"{target_os}/{arch}"), version
     report.update(fixture=manifest, fixtureVersionOutput=version)
     return target, core
 
@@ -307,7 +308,8 @@ def verify(args, output, report):
         expected_show = seed_show(config, media)
         note_hash = digest(config / "operator-note.txt")
         audio_hash = digest(Path(expected_show["cues"][0]["path"]))
-        target, core = prepare_fixture(args.fixture.resolve(), installation, args.os, args.arch, report, args.fixture_source)
+        target, core = prepare_fixture(args.fixture.resolve(), installation, args.os, args.arch, report,
+                                       args.fixture_source, args.fixture_version)
         admin_port, command_port = unused_port(), unused_port()
         while command_port == admin_port:
             command_port = unused_port()
@@ -337,7 +339,7 @@ def verify(args, output, report):
                 old_state = wait_for(lambda: admin.get("/api/state")["state"], 45, "the fixture's local Admin")
                 old_update = admin.get("/api/update")
                 report["initialUpdateStatus"] = old_update
-                assert old_update["currentVersion"] == FIXTURE_VERSION, old_update
+                assert old_update["currentVersion"] == args.fixture_version, old_update
                 report.update(oldInstanceID=old_state["instanceId"],
                               startupUpdatePending=old_state.get("updatePending", False), initialUpdatePhase=old_update["phase"])
                 assert old_state["state"] == "stopped" and not old_state["stageEnabled"], old_state
@@ -385,6 +387,10 @@ def verify(args, output, report):
                 current = admin.get("/api/update")
                 report["finalUpdateStatus"] = current
                 assert current["currentVersion"] == args.version, current
+                if args.require_admin_capability:
+                    capabilities = admin.get("/api/state").get("capabilities", {})
+                    assert capabilities.get(args.require_admin_capability) is True, capabilities
+                    report["verifiedAdminCapability"] = args.require_admin_capability
                 assert digest(core) == reference_report["executableSHA256"], "Updated executable differs from the independently verified public release"
                 version = run([str(core), "--version"]).stdout.strip()
                 assert f" {args.version} " in version and version.endswith(f"{args.os}/{args.arch}"), version
@@ -534,9 +540,13 @@ def main():
     parser.add_argument("--arch", choices=("amd64", "arm64"), required=True)
     parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--fixture-source", help="Expected source commit for a fixture downloaded from an earlier release run")
+    parser.add_argument("--fixture-version", default=FIXTURE_VERSION,
+                        help="Version of the older test installation")
+    parser.add_argument("--require-admin-capability", help="Admin capability that must be present after updating")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", args.version):
+    versions = (args.version, args.fixture_version)
+    if not all(re.fullmatch(r"v\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?", version) for version in versions):
         parser.error("Expected a published release version")
     if args.fixture_source and not re.fullmatch(r"[0-9a-f]{40}", args.fixture_source):
         parser.error("Expected a full lowercase fixture source commit SHA")
@@ -547,7 +557,7 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     report = {"status": "incomplete", "target": f"{args.os}/{args.arch}", "release": args.version,
-              "fixtureScope": "Exact release source with older version metadata; actual production discovery, public GitHub downloads, replacement and relaunch",
+              "fixtureScope": f"Verified older installation ({args.fixture_version}); actual production discovery, public GitHub downloads, replacement and relaunch",
               "physicalPlaybackVerified": False}
     try:
         verify(args, output, report)
