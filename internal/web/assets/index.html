@@ -74,18 +74,22 @@
         <input id="dmx-new-profile" type="text" maxlength="64" autocomplete="off" required placeholder="New configuration name" data-i18n-attrs='{ "placeholder": "New configuration name" }'>
         <button type="submit" class="quiet" data-i18n="Save configuration as">Save configuration as</button>
       </form>
-      <div class="row dmx-file-actions">
+      <div class="row dmx-file-actions" data-dmx-delete-controls>
         <button id="dmx-export" class="quiet" type="button" data-i18n="Export DMX configuration">Export DMX configuration</button>
         <button id="dmx-import" class="quiet" type="button" data-i18n="Import DMX configuration">Import DMX configuration</button>
+        <button id="dmx-delete-profile" class="quiet dmx-delete" type="button" data-i18n="Delete configuration">Delete configuration</button>
         <input id="dmx-file-input" type="file" accept=".json,application/json" hidden>
       </div>
       <p id="dmx-file-message" class="hint" role="status" hidden></p>
       <details id="dmx-global-presets">
         <summary data-i18n="Global DMX presets">Global DMX presets</summary>
-        <div class="dmx-inline-form">
+        <div class="dmx-inline-form" data-dmx-delete-controls>
           <label for="dmx-global-preset" class="sr-only" data-i18n="Global DMX presets">Global DMX presets</label>
           <select id="dmx-global-preset"></select>
-          <button id="dmx-global-recall" class="accent" type="button" data-i18n="Recall global preset">Recall global preset</button>
+          <div class="row dmx-preset-buttons">
+            <button id="dmx-global-recall" class="accent" type="button" data-i18n="Recall global preset">Recall global preset</button>
+            <button id="dmx-delete-global-preset" class="quiet dmx-delete" type="button" data-i18n="Delete global preset">Delete global preset</button>
+          </div>
         </div>
         <form id="dmx-global-save" class="dmx-inline-form">
           <label for="dmx-global-name" class="sr-only" data-i18n="Global preset name">Global preset name</label>
@@ -104,7 +108,13 @@
         <div id="dmx-sliders" class="dmx-sliders"></div>
         <div class="dmx-preset-tools">
           <label for="dmx-preset" data-i18n="Fixture presets">Fixture presets</label>
-          <div class="dmx-inline-form"><select id="dmx-preset"></select><button id="dmx-recall" type="button" class="accent" data-i18n="Recall preset">Recall preset</button></div>
+          <div class="dmx-inline-form" data-dmx-delete-controls>
+            <select id="dmx-preset"></select>
+            <div class="row dmx-preset-buttons">
+              <button id="dmx-recall" type="button" class="accent" data-i18n="Recall preset">Recall preset</button>
+              <button id="dmx-delete-preset" class="quiet dmx-delete" type="button" data-i18n="Delete fixture preset">Delete fixture preset</button>
+            </div>
+          </div>
           <form id="dmx-preset-form" class="dmx-inline-form">
             <label for="dmx-new-preset" class="sr-only" data-i18n="Preset name">Preset name</label>
             <input id="dmx-new-preset" type="text" maxlength="64" autocomplete="off" required placeholder="Preset name" data-i18n-attrs='{ "placeholder": "Preset name" }'>
@@ -125,15 +135,26 @@
         </div>
         <details id="dmx-edit">
           <summary data-i18n="Edit fixture">Edit fixture</summary>
-          <form id="dmx-edit-form">
+          <form id="dmx-edit-form" data-dmx-delete-controls>
             <div class="dmx-edit-fields">
               <label><span data-i18n="Fixture name">Fixture name</span><input id="dmx-fixture-name" type="text" maxlength="64" autocomplete="off" required></label>
               <label><span data-i18n="Start channel">Start channel</span><input id="dmx-start-channel" type="number" min="1" max="512" step="1" required inputmode="numeric"></label>
             </div>
             <div id="dmx-labels" class="dmx-edit-fields"></div>
-            <button type="submit" data-i18n="Save fixture">Save fixture</button>
+            <div class="row dmx-preset-buttons">
+              <button type="submit" data-i18n="Save fixture">Save fixture</button>
+              <button id="dmx-delete-fixture" class="quiet dmx-delete" type="button" data-i18n="Delete fixture">Delete fixture</button>
+            </div>
           </form>
         </details>
+      </section>
+      <section id="dmx-delete-confirmation" class="dmx-delete-confirmation" aria-labelledby="dmx-delete-title" aria-describedby="dmx-delete-description" hidden>
+        <strong id="dmx-delete-title"></strong>
+        <p id="dmx-delete-description"></p>
+        <div class="row">
+          <button id="dmx-delete-cancel" class="quiet" type="button" aria-describedby="dmx-delete-title dmx-delete-description" data-i18n="Cancel">Cancel</button>
+          <button id="dmx-delete-confirm" class="dmx-delete-primary" type="button" aria-describedby="dmx-delete-title dmx-delete-description" data-i18n="Delete">Delete</button>
+        </div>
       </section>
     </div>
   </dialog>

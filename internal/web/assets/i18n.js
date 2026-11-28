@@ -2,6 +2,20 @@
 (() => {
   'use strict';
   const italian = {
+  "Delete": "Elimina",
+  "Delete configuration": "Elimina configurazione",
+  "Delete global preset": "Elimina preset globale",
+  "Delete fixture preset": "Elimina preset della fixture",
+  "Delete fixture": "Elimina fixture",
+  "Clear the default configuration?": "Svuotare la configurazione predefinita?",
+  "Delete configuration “{0}”?": "Eliminare la configurazione «{0}»?",
+  "All fixtures and presets in the default configuration will be removed. The empty default configuration will still be available.": "Tutte le fixture e i preset verranno rimossi. La configurazione predefinita resterà disponibile, vuota.",
+  "All fixtures and presets in this configuration will be removed.": "Tutte le fixture e i preset di questa configurazione verranno rimossi.",
+  "Delete fixture “{0}”?": "Eliminare la fixture «{0}»?",
+  "The fixture setup and its own presets will be removed.": "Verranno rimossi la configurazione della fixture e i suoi preset.",
+  "Delete global preset “{0}”?": "Eliminare il preset globale «{0}»?",
+  "Delete fixture preset “{0}”?": "Eliminare il preset della fixture «{0}»?",
+  "The saved levels in this preset will be removed.": "I livelli salvati in questo preset verranno rimossi.",
   "BLACK: DMX blackout": "BLACK: spegni le luci DMX",
   "DMX blackout applied.": "Luci DMX spente.",
   "Applying DMX blackout…": "Spegnimento delle luci DMX…",

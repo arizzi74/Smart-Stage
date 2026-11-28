@@ -1,5 +1,6 @@
 const channelCount = 512;
 const faderCount = 8;
+const defaultConfiguration = 'default';
 
 export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}) {
   const find = id => document.getElementById(id);
@@ -31,6 +32,13 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   const fixtureName = find('dmx-fixture-name');
   const status = find('dmx-status');
   const error = find('dmx-error');
+  const deleteProfile = find('dmx-delete-profile');
+  const deleteGlobalPreset = find('dmx-delete-global-preset');
+  const deleteFixture = find('dmx-delete-fixture');
+  const deletePreset = find('dmx-delete-preset');
+  const deletionPrompt = find('dmx-delete-confirmation');
+  const cancelDeletion = find('dmx-delete-cancel');
+  const confirmDeletion = find('dmx-delete-confirm');
   const pending = new Map();
   let state = {}, layout, revision;
   let selected = '';
@@ -39,6 +47,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   let blackPending = false;
   let timer, poll;
   let activeProfile, activeFixture;
+  let deletion;
 
   const faders = Array.from({length: faderCount}, (_, i) => {
     const card = document.createElement('label');
@@ -105,7 +114,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   }
 
   function canWrite() {
-    return available && dialog.open && state.session && !action && !blackPending;
+    return available && dialog.open && state.session && !action && !blackPending && !deletion;
   }
 
   function clearWrites() {
@@ -183,7 +192,8 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
 
   function renderAvailability() {
     const connected = Boolean(state.session);
-    const disabled = !available || opening || Boolean(action) || blackPending;
+    const busy = !available || opening || Boolean(action) || blackPending;
+    const disabled = busy || Boolean(deletion);
     black.disabled = !available || !connected || blackPending;
     form.hidden = connected || opening;
     find('dmx-layout').hidden = !layout || opening;
@@ -192,6 +202,14 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     for (const control of find('dmx-layout').querySelectorAll('button, input:not([type=range])')) {
       control.disabled = disabled;
     }
+    const deleteBusy = disabled || sending || pending.size > 0;
+    deleteProfile.disabled = deleteBusy || !activeProfile ||
+      (activeProfile.name === defaultConfiguration && !activeProfile.fixtures.length && !activeProfile.globalPresets?.length);
+    deleteGlobalPreset.disabled = deleteBusy || !globalPreset.value;
+    deleteFixture.disabled = deleteBusy || !activeFixture;
+    deletePreset.disabled = deleteBusy || !preset.value;
+    cancelDeletion.disabled = false;
+    confirmDeletion.disabled = busy || !deletion;
     disconnect.hidden = !connected;
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
@@ -298,7 +316,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   }
 
   async function perform(kind, work) {
-    if (!available || !dialog.open || action || opening || blackPending) return false;
+    if (!available || !dialog.open || action || opening || blackPending || deletion) return false;
     action = kind;
     showError();
     render();
@@ -327,6 +345,111 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       renderLayout(nextPreset);
     });
   }
+
+  function requestDeletion(button, request) {
+    if (button.disabled || deletion) return;
+    deletion = {...request, button};
+    localizedText(find('dmx-delete-title'), () => t(request.title, {0: request.name}));
+    localizedText(find('dmx-delete-description'), () => t(request.description));
+    button.closest('[data-dmx-delete-controls]').after(deletionPrompt);
+    deletionPrompt.hidden = false;
+    renderAvailability();
+    cancelDeletion.focus();
+  }
+
+  function dismissDeletion() {
+    const request = deletion;
+    deletion = undefined;
+    deletionPrompt.hidden = true;
+    return request;
+  }
+
+  function cancelDelete() {
+    const request = dismissDeletion();
+    renderAvailability();
+    request?.button.focus();
+  }
+
+  deleteProfile.addEventListener('click', () => {
+    if (!activeProfile) return;
+    const name = activeProfile.name;
+    const isDefault = name === defaultConfiguration;
+    requestDeletion(deleteProfile, {
+      name,
+      title: isDefault ? 'Clear the default configuration?' : 'Delete configuration “{0}”?',
+      description: isDefault
+        ? 'All fixtures and presets in the default configuration will be removed. The empty default configuration will still be available.'
+        : 'All fixtures and presets in this configuration will be removed.',
+      change(next, current) {
+        if (isDefault) {
+          current.fixtures = [];
+          current.globalPresets = [];
+        } else {
+          next.profiles = next.profiles.filter(item => item.name !== name);
+          next.active = defaultConfiguration;
+        }
+      },
+      nextFixture: '',
+      nextPreset: '',
+      after: profile
+    });
+  });
+  deleteFixture.addEventListener('click', () => {
+    if (!activeFixture) return;
+    const name = activeFixture.name;
+    requestDeletion(deleteFixture, {
+      name,
+      title: 'Delete fixture “{0}”?',
+      description: 'The fixture setup and its own presets will be removed.',
+      change(_, current) { current.fixtures = current.fixtures.filter(item => item.name !== name); },
+      nextFixture: '',
+      nextPreset: '',
+      after: find('dmx-new-fixture')
+    });
+  });
+  deleteGlobalPreset.addEventListener('click', () => {
+    const name = globalPreset.value;
+    requestDeletion(deleteGlobalPreset, {
+      name,
+      title: 'Delete global preset “{0}”?',
+      description: 'The saved levels in this preset will be removed.',
+      change(_, current) { current.globalPresets = current.globalPresets.filter(item => item.name !== name); },
+      nextFixture: selected,
+      nextPreset: preset.value,
+      after: globalName
+    });
+  });
+  deletePreset.addEventListener('click', () => {
+    const name = preset.value;
+    requestDeletion(deletePreset, {
+      name,
+      title: 'Delete fixture preset “{0}”?',
+      description: 'The saved levels in this preset will be removed.',
+      change(_, __, fixture) { fixture.presets = fixture.presets.filter(item => item.name !== name); },
+      nextFixture: selected,
+      nextPreset: '',
+      after: presetName
+    });
+  });
+  cancelDeletion.addEventListener('click', cancelDelete);
+  for (const group of [edit, find('dmx-global-presets')]) {
+    group.addEventListener('toggle', () => {
+      if (!group.open && deletion && group.contains(deletionPrompt)) cancelDelete();
+    });
+  }
+  confirmDeletion.addEventListener('click', async () => {
+    if (confirmDeletion.disabled || !deletion) return;
+    const request = dismissDeletion();
+    const saved = await editLayout(request.change, request.nextFixture, request.nextPreset);
+    if (!dialog.open) return;
+    if (saved) {
+      if (request.button === deleteFixture || request.button === deleteProfile) edit.open = false;
+      (request.after.disabled ? request.button : request.after).focus();
+    } else {
+      request.button.focus();
+      if (!error.hidden) error.scrollIntoView({block: 'nearest'});
+    }
+  });
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -507,7 +630,13 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     });
   }
   close.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('cancel', event => {
+    if (!deletion) return;
+    event.preventDefault();
+    cancelDelete();
+  });
   dialog.addEventListener('close', () => {
+    dismissDeletion();
     clearInterval(poll);
     clearWrites();
     code.value = '';
@@ -520,6 +649,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   return {
     beginBlack() {
       blackPending = true;
+      dismissDeletion();
       clearWrites();
       showError();
       render();

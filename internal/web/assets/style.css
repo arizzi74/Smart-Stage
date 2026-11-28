@@ -339,3 +339,20 @@
   .admin-page .transport-actions > .stop { min-width: 80px; padding-inline: 6px; font-size: 1.2rem; }
   .admin-page .transport-actions > .stop span { max-width: 95px; }
 }
+
+.dmx-preset-buttons { flex-wrap: wrap; gap: 8px; }
+.dmx-delete { color: #ffb6ae; }
+.dmx-delete-confirmation {
+  margin: 8px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid #aa6062;
+  border-radius: 8px;
+  background: #32252a;
+  overflow-wrap: anywhere;
+}
+.dmx-delete-confirmation p { margin: 5px 0 10px; }
+.dmx-delete-primary { background: #af273a; color: #fff; border-color: #f4858a; }
+.dmx-delete-primary:hover:not(:disabled) { background: #8b2230; }
+@media (max-width: 680px) {
+  .dmx-inline-form[data-dmx-delete-controls] { grid-template-columns: 1fr; }
+}

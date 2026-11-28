@@ -2,7 +2,7 @@ name: Build and test native targets
 on:
   push:
     branches: [main]
-    tags: ['v*', '!v1.9.3', '!v1.9.4', '!v1.9.5'] # These versions use the Apple Silicon release workflow.
+    tags: ['v*', '!v1.9.3', '!v1.9.4', '!v1.9.5', '!v1.9.6'] # These versions use the Apple Silicon release workflow.
     paths-ignore: ['docs/**', 'README.md', 'IMPLEMENTATION_STATUS.md', 'install.sh', 'scripts/verify-macos-install.py', '.github/workflows/install-macos.yml', '.github/workflows/downloads.yml', '.github/workflows/soak.yml', '.github/workflows/browser-native.yml', '.github/workflows/windows-audio.yml']
   pull_request:
   workflow_dispatch:
