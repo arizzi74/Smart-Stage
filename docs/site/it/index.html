@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101719">
   <title>Smart Stage — Riproduzione di audio e video per Mac e Windows</title>
-  <meta name="description" content="Controlla musica, video e immagini sul tuo Mac o PC Windows da telefono o tablet. Smart Stage unisce playlist sul computer, proiezione a schermo intero e semplici comandi remoti.">
+  <meta name="description" content="Controlla musica, video e immagini su Mac o Windows da telefono o tablet. Smart Stage v2.0.0 per Apple Silicon gestisce anche le luci DMX tramite DMXino.">
   <link rel="canonical" href="https://arizzi74.github.io/Smart-Stage/it/">
   <link rel="alternate" hreflang="en" href="https://arizzi74.github.io/Smart-Stage/en/">
   <link rel="alternate" hreflang="it" href="https://arizzi74.github.io/Smart-Stage/it/">
@@ -39,7 +39,7 @@
     "@type": "SoftwareApplication",
     "name": "Smart Stage",
     "url": "https://arizzi74.github.io/Smart-Stage/it/",
-    "description": "Riproduzione di musica, video e immagini su Mac e Windows, controllata da telefono o tablet.",
+    "description": "Riproduzione di musica, video e immagini su Mac e Windows da telefono o tablet. La versione 2.0.0 per Apple Silicon supporta le luci DMX tramite DMXino.",
     "applicationCategory": "MultimediaApplication",
     "operatingSystem": ["macOS 12 o versioni successive", "Windows 11"],
     "downloadUrl": "https://github.com/arizzi74/Smart-Stage/releases/latest",
@@ -58,6 +58,7 @@
       <a class="brand" href="#" aria-label="Pagina iniziale di Smart Stage"><img src="../assets/icon.png" width="38" height="38" alt=""><span>Smart Stage</span></a>
       <nav aria-label="Navigazione principale">
         <a href="#features">Funzioni</a>
+        <a href="#dmx">DMX</a>
         <a href="#install">Installa</a>
         <a href="#questions">FAQ</a>
         <a class="nav-source" href="https://github.com/arizzi74/Smart-Stage">GitHub <span aria-hidden="true">↗</span></a>
@@ -112,11 +113,26 @@
       </div>
     </section>
 
+    <section id="dmx" class="section wrap" aria-labelledby="dmx-heading">
+      <div class="section-heading">
+        <h2 id="dmx-heading">Luci DMX con DMXino</h2>
+        <p>Gestisci contenuti multimediali e luci dalla stessa playlist con Smart Stage v2.0.0 per Apple Silicon.</p>
+      </div>
+      <div class="feature-card">
+        <p>Apri <strong>Controllo DMX</strong> in Admin e associa il controller Wi-Fi DMXino con il suo indirizzo IP locale e il codice di associazione. Usa <strong>Importa configurazione DMX</strong> per caricare l’esempio Base, poi adatta gli indirizzi dei tre apparecchi alle tue luci.</p>
+        <p>Salva preset per singoli apparecchi o preset globali e assegnali agli elementi della playlist. Nei preset globali puoi impostare durate separate per le dissolvenze in entrata e in uscita dei canali Master. Attiva <strong>Mostra sezione DMX</strong> per usare i preset e <strong>BLACK</strong> dal telefono o tablet.</p>
+        <div class="hero-actions">
+          <a class="button primary" href="../samples/base.smartstage-dmx.json" download>Scarica la configurazione Base <span aria-hidden="true">↓</span></a>
+          <a class="text-link" href="https://github.com/arizzi74/DMXino">DMXino su GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+
     <section id="install" class="install-section section" aria-labelledby="install-heading">
       <div class="wrap">
         <div class="section-heading split-heading">
           <div><p class="eyebrow">SCARICA SMART STAGE</p><h2 id="install-heading">Un comando per iniziare.</h2></div>
-          <a class="text-link" href="https://github.com/arizzi74/Smart-Stage/releases/latest">Ultima versione e checksum <span aria-hidden="true">↗</span></a>
+          <a class="text-link" href="https://github.com/arizzi74/Smart-Stage/releases">Versioni e checksum <span aria-hidden="true">↗</span></a>
         </div>
         <p class="section-intro">Il programma di installazione rileva l’architettura, scarica l’app adatta al computer e apre Admin. Al termine puoi chiudere il terminale.</p>
         <div class="install-grid">
@@ -137,7 +153,7 @@
         <div class="download-panel">
           <div class="download-intro"><h3>Preferisci uno ZIP?</h3><p>Scarica la versione per il tuo computer, estraila e apri l’app. Consulta le <a href="https://github.com/arizzi74/Smart-Stage/blob/main/docs/user-guide.md#download-zips">istruzioni per l’installazione manuale</a> per le autorizzazioni su Mac e i prerequisiti su Windows.</p></div>
           <div class="table-scroll"><table><caption class="sr-only">Download di Smart Stage per sistema operativo e architettura del processore</caption><thead><tr><th scope="col">Computer</th><th scope="col">Architettura</th><th scope="col">Scarica</th></tr></thead><tbody>
-            <tr><th scope="row">Mac</th><td>Apple Silicon · ARM64</td><td><a href="https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-arm64.app.zip">App in ZIP <span aria-hidden="true">↓</span></a></td></tr>
+            <tr><th scope="row">Mac</th><td>Apple Silicon · ARM64</td><td><a href="https://github.com/arizzi74/Smart-Stage/releases/download/v2.0.0/smartstage-darwin-arm64.app.zip">App v2.0.0 in ZIP <span aria-hidden="true">↓</span></a></td></tr>
             <tr><th scope="row">Mac</th><td>Intel · AMD64</td><td><a href="https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-amd64.app.zip">App in ZIP <span aria-hidden="true">↓</span></a></td></tr>
             <tr><th scope="row">Windows</th><td>ARM64</td><td><a href="https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-arm64.zip">Eseguibile ZIP <span aria-hidden="true">↓</span></a></td></tr>
             <tr><th scope="row">Windows</th><td>Intel / AMD · AMD64</td><td><a href="https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-amd64.zip">Eseguibile ZIP <span aria-hidden="true">↓</span></a></td></tr>

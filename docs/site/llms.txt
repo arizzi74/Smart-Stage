@@ -6,6 +6,8 @@ The dedicated Admin window manages original local media files, playlists, button
 
 Desktop downloads support ARM64 and Intel/AMD64. Mac builds target macOS 12 or newer; Windows 11 is the intended Windows baseline. Desktop updates install automatically on launch before playback starts.
 
+Smart Stage v2.0.0 for Apple Silicon supports the DMXino Wi-Fi DMX512 controller, per-fixture and global presets, Master fades, playlist lighting cues and a remote blackout button. [DMX setup](https://arizzi74.github.io/Smart-Stage/en/#dmx) · [Base sample](https://arizzi74.github.io/Smart-Stage/samples/base.smartstage-dmx.json) · [DMXino](https://github.com/arizzi74/DMXino).
+
 Admin supports English and Italian, selecting the system's preferred supported language with a saved manual override. The phone/tablet remote uses its own browser language and independent manual choice. The website has localized animated tutorials for media, outputs and remote setup.
 
 Account-free Cloudflare Quick Tunnels are the default when no gateway is configured and an official native helper is available. The app downloads a verified cloudflared helper and uses HTTPS/WebSocket remote control; temporary URLs change on restart or reconnect. Windows ARM64 has no official native helper and offers gateway or LAN instead. Existing gateway configurations and explicit Local network choices are retained. The optional static Linux gateway supports ARM64 and AMD64, with systemd and an nginx or Caddy HTTPS reverse proxy. LAN control works without internet. Admin listens only on 127.0.0.1. Remote connections carry control traffic, not media.

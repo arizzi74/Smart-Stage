@@ -18,6 +18,9 @@ def main():
         shutil.copyfile(ROOT / "docs" / "screenshots" / name, assets / name)
     shutil.copyfile(ROOT / "assets" / "icon" / "smartstage.png", assets / "icon.png")
     shutil.copyfile(ROOT / "assets" / "icon" / "smartstage.svg", assets / "favicon.svg")
+    samples = DESTINATION / "samples"
+    samples.mkdir(exist_ok=True)
+    shutil.copyfile(ROOT / "samples" / "base.smartstage-dmx.json", samples / "base.smartstage-dmx.json")
     (DESTINATION / ".nojekyll").touch()
     print(f"Built public website: {DESTINATION}")
 

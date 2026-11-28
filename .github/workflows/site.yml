@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'docs/site/**'
+      - 'samples/**'
       - 'docs/screenshots/**'
       - 'assets/icon/**'
       - 'scripts/build-site.py'
@@ -16,6 +17,7 @@ on:
   pull_request:
     paths:
       - 'docs/site/**'
+      - 'samples/**'
       - 'docs/screenshots/**'
       - 'assets/icon/**'
       - 'scripts/build-site.py'
