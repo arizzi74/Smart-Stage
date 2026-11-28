@@ -41,6 +41,7 @@ let playlistFileBusy = false, playlistFileRevision = 0;
 let playlistSorter = null, playlistSorterPromise = null, playlistSortOpening = false;
 let dmxFixture = null, dmxFixtureOpening = false;
 let dmxBlackBusy = false;
+let dmxPresets = [], dmxPresetSignature = '';
 let remoteLinks = [], selectedRemoteURL = '', remoteRefresh = false;
 let gateway = null, gatewayDirty = false, gatewayFieldsDirty = false, gatewayBusy = false, gatewayRefresh = false, gatewaySequence = 0;
 let updateStatus = null, updateBusy = false, updatePreparing = false, updatePollAt = 0;
@@ -653,7 +654,7 @@ function connection(connected) {
     node.disabled = !connected || updatePending() || !cue || sameCueSource(pendingTransport) && pendingTransport.cueId === id || !selected && ['missing', 'unsupported', 'error'].includes(cue.validation);
   }
   if (adminPage) { renderUpdateStatus(); renderEditAvailability(); }
-  renderLanguageControls(); renderSeek(); renderMasterVolume();
+  renderLanguageControls(); renderSeek(); renderMasterVolume(); renderRemoteDMX();
 }
 function showPair() {
   if (appClosed || quitBusy || reloadingAdmin) return;
@@ -885,6 +886,25 @@ function applyState(next) {
   if (state && (state.instanceId !== next.instanceId || state.stopEpoch !== next.stopEpoch)) cancelMasterVolume();
   if (masterVolumeConfirmation && next.revision >= masterVolumeConfirmation.revision) masterVolumeConfirmation = null;
   state = next;
+  const presetSignature = JSON.stringify(next.dmxPresets || []);
+  if (presetSignature !== dmxPresetSignature) {
+    dmxPresetSignature = presetSignature;
+    dmxPresets = next.dmxPresets || [];
+    if (adminPage) {
+      for (const [id, row] of playlistRows) renderDMXChoice(row.dmxSelect, playlist?.cues.find(cue => cue.id === id)?.dmx);
+    } else {
+      $('remote-dmx').replaceChildren(...dmxPresets.map(preset => {
+        const control = button(() => preset.kind === 'global' ? preset.preset : dmxPresetLabel(preset), () => triggerRemoteDMX(preset.id));
+        const color = validCueColor(preset.color);
+        if (color) {
+          control.style.setProperty('--dmx-fill', color);
+          control.style.setProperty('--dmx-ink', cueTextColor(color));
+        }
+        return control;
+      }));
+    }
+  }
+  renderRemoteDMX();
   renderRemoteStage(); renderSeek(); renderMasterVolume();
   const current = next.cues.find(c => c.id === next.activeCueId);
   localizedText($('play-state'), () => t(next.state));
@@ -923,6 +943,7 @@ function renderStatusDetails(next) {
       [t("Background"), next.cues.find(c => c.id === next.backgroundCueId)?.label || t("None — black")],
       [t("Stage image"), next.cues.find(c => c.id === next.imageCueId)?.label || t("None")],
       [t("Background error"), t(next.backgroundError) || t("None")],
+      ...(next.dmxError ? [[t("DMX error"), i18n.diagnostic(next.dmxError)]] : []),
       [t("Playlist revision"), next.playlistRevision], [t("Validation"), job.running ? t("{0} of {1}", {0: job.completed, 1: job.total}) : t("Idle")]
     ]) { details.append(element('dt', label), element('dd', String(value))); }
 }
@@ -1211,6 +1232,20 @@ function renderRemoteStage() {
   control.disabled = !online || !state || (!enabled && (state.outputFault || updatePending()));
   localizedAttribute(control, 'title', () => enabled ? t("Close the stage display; music keeps playing") : t("Open the stage display; music keeps playing"));
 }
+function renderRemoteDMX() {
+  if (adminPage) return;
+  const row = $('remote-dmx');
+  row.hidden = !online || !state?.showDMXSection || !dmxPresets.length;
+  for (const control of row.children) control.disabled = updatePending();
+}
+async function triggerRemoteDMX(id) {
+  if (!online || Date.now() - lastSeen > 18000 || !state?.showDMXSection || updatePending()) return;
+  try {
+    await api('POST', '/api/play', {requestId: requestID(), instanceId: state.instanceId, stopEpoch: state.stopEpoch, cueId: id, action: 'dmx'});
+  } catch (error) {
+    notify(() => errorText(error), true);
+  }
+}
 async function trigger(cueId) {
   if (updatePending()) { notify(() => t("Smart Stage is preparing an update. Playback is unavailable until it finishes.")); return; }
   if (!online || Date.now() - lastSeen > 18000 || !state) { connection(false); notify(() => t("Disconnected: PLAY was not sent. Reconnect before triggering a cue."), true); return; }
@@ -1471,6 +1506,9 @@ function renderEditAvailability() {
   $('open-dmx-fixture').disabled = !canUseDMX || dmxFixtureOpening;
   $('black').hidden = adminCapabilities.dmxFixture !== true;
   $('black').disabled = !dmxBlackAvailable() || dmxBlackBusy;
+  $('show-dmx-section-label').hidden = adminCapabilities.dmxFixture !== true;
+  $('show-dmx-section').disabled = !canUseDMX || !playlist || playlistBusy || playlistFileBusy;
+  if (!playlistBusy) $('show-dmx-section').checked = Boolean(playlist?.showDMXSection);
   dmxFixture?.setAvailable(canUseDMX);
   $('choose-files').hidden = adminCapabilities.chooseFiles !== true;
   $('choose-files').disabled = !online || role !== 'admin' || chooseFilesBusy || quitBusy || appClosed || updatePending() || playlistBusy || playlistFileBusy;
@@ -1515,6 +1553,7 @@ function renderEditAvailability() {
     row.resetColor.disabled = pending || !row.customColor;
     row.hidden.disabled = pending || playlistBusy;
     row.sectionSelect.disabled = pending || playlistBusy || !online;
+    row.dmxSelect.disabled = !canUseDMX || pending || playlistBusy;
     const cue = playlist?.cues.find(c => c.id === id);
     row.volumeControls.hidden = !['audio', 'video'].includes(cue?.cache.media.kind);
     const volumeDisabled = !trackAvailable || !trackVolumeCue(id, row.volumePath) || playlistBusy && !trackVolumeSending;
@@ -1815,17 +1854,21 @@ $('section-create-form').addEventListener('submit', async event => {
   if (await savePlaylist(cueEdits(), sections)) $('section-name').value = '';
 });
 function cueEdits() { return playlist.cues.map(({ id, label, path, color, hidden, background, keepVideo, mixAudio, sectionId, volume }) => ({ id, label, path, sectionId: sectionId || playlistSections()[0].id, color: color || '', hidden: Boolean(hidden), background: Boolean(background), keepVideo: Boolean(keepVideo), mixAudio: Boolean(mixAudio), volume: Number.isFinite(volume) ? volume : .5 })); }
-async function savePlaylist(cues, sections, { preserveRows = false } = {}) {
+async function savePlaylist(cues, sections, { preserveRows = false, showDMXSection } = {}) {
   if (updatePending()) { notify(() => t("Smart Stage is preparing an update. Wait before editing the show.")); return false; }
   if (playlistBusy || playlistFileBusy) { notify(() => t("An edit is being saved. Wait before making another edit."), true); return false; }
   playlistBusy = true; renderEditAvailability();
   try {
-    acceptPlaylist(await api('PUT', '/api/playlist', { expectedRevision: playlist.playlistRevision, cues, ...(sections ? { sections } : {}) }));
-    if (!preserveRows) renderPlaylist();
+    acceptPlaylist(await api('PUT', '/api/playlist', { expectedRevision: playlist.playlistRevision, cues, showDMXSection, ...(sections ? { sections } : {}) }));
+    if (preserveRows) renderPlaylistRevision();
+    else renderPlaylist();
     notify(() => t("Playlist saved.")); await refreshState(); return true;
   } catch (error) { notify(() => t("{0} Your edit was not saved. Reload to use the host version.", {0: errorText(error)}), true); return false; }
   finally { playlistBusy = false; renderEditAvailability(); }
 }
+$('show-dmx-section').addEventListener('change', () => {
+  if (playlist) void savePlaylist(cueEdits(), undefined, {preserveRows: true, showDMXSection: $('show-dmx-section').checked});
+});
 function playlistSortAvailable() {
   return Boolean(adminPage && role === 'admin' && online && playlist && !playlistBusy && !playlistFileBusy &&
     !chooseFilesBusy && !quitBusy && !appClosed && !reloadingAdmin && !updatePending() &&
@@ -2050,6 +2093,9 @@ if (adminPage) {
     fileDropMessage(() => message); notify(() => message);
   });
 }
+function renderPlaylistRevision() {
+  localizedText($('playlist-revision'), () => t(playlist.cues.length === 1 ? '{0} cue · saved revision {1}' : '{0} cues · saved revision {1}', {0: playlist.cues.length, 1: playlist.playlistRevision}));
+}
 function renderPlaylist() {
   pruneTrackVolumes();
   const rows = [...playlistRows];
@@ -2063,7 +2109,7 @@ function renderPlaylist() {
   for (const [, row] of rows) row.volume.disabled = true;
   $('playlist').replaceChildren();
   renderPlaylistSections();
-  localizedText($('playlist-revision'), () => t(playlist.cues.length === 1 ? '{0} cue · saved revision {1}' : '{0} cues · saved revision {1}', {0: playlist.cues.length, 1: playlist.playlistRevision}));
+  renderPlaylistRevision();
   if (!playlist.cues.length) $('playlist').append(element('p', () => t("Add audio, videos, or images to build your show."), 'empty'));
   const counts = new Map(); for (const c of playlist.cues) counts.set(c.label, (counts.get(c.label) || 0) + 1);
   playlist.cues.forEach((cue, index) => {
@@ -2125,7 +2171,26 @@ function renderPlaylist() {
       const edited = cueEdits(), [moved] = edited.splice(index, 1); moved.sectionId = sectionSelect.value;
       edited.push(moved); void savePlaylist(groupCueEdits(edited));
     });
-    sectionLabel.append(sectionSelect); info.append(sectionLabel);
+    sectionLabel.append(sectionSelect);
+    const assignments = element('div', undefined, 'cue-assignments');
+    assignments.append(sectionLabel);
+    const dmxLabel = element('label', () => t('DMX preset'), 'cue-section-select'), dmxSelect = element('select');
+    localizedAttribute(dmxSelect, 'aria-label', () => t('DMX preset for cue {0}', {0: index + 1}));
+    dmxLabel.hidden = adminCapabilities.dmxFixture !== true;
+    renderDMXChoice(dmxSelect, cue.dmx);
+    dmxSelect.addEventListener('change', async () => {
+      const key = dmxSelect.value;
+      const selected = dmxPresets.find(item => dmxChoiceKey(item) === key);
+      const edited = cueEdits();
+      if (selected) {
+        const {kind, profile, fixture, preset} = selected;
+        edited[index].dmx = {kind, profile, fixture, preset};
+      } else {
+        edited[index].dmx = key === 'black' ? {kind: 'black'} : {};
+      }
+      if (!await savePlaylist(edited, undefined, {preserveRows: true})) renderDMXChoice(dmxSelect, playlist?.cues.find(item => item.id === cue.id)?.dmx);
+    });
+    dmxLabel.append(dmxSelect); assignments.append(dmxLabel); info.append(assignments);
     const siblings = playlist.cues.map((item, itemIndex) => ({ item, itemIndex })).filter(({item}) => sectionForCue(item) === sectionForCue(cue));
     const siblingIndex = siblings.findIndex(({item}) => item.id === cue.id);
     const tools = element('div', undefined, 'cue-tools');
@@ -2137,9 +2202,28 @@ function renderPlaylist() {
     const play = button(() => t("Play"), () => trigger(cue.id));
     tools.append(play, up, down, remove);
     row.append(element('span', String(index + 1).padStart(2, '0'), 'position'), info, tools);
-    playlistSectionRows.get(sectionForCue(cue)).content.append(row); playlistRows.set(cue.id, { validation, remove, input, color, resetColor, hidden, sectionSelect, background, backgroundLabel, keepVideo, keepVideoLabel, mixAudio, mixAudioLabel, volume, volumeValue, volumeControls, volumeGesture, volumePath: cue.path, customColor: Boolean(validCueColor(cue.color)), play, up, down, first: siblingIndex === 0, last: siblingIndex === siblings.length - 1 });
+    playlistSectionRows.get(sectionForCue(cue)).content.append(row); playlistRows.set(cue.id, { validation, remove, input, color, resetColor, hidden, sectionSelect, dmxSelect, background, backgroundLabel, keepVideo, keepVideoLabel, mixAudio, mixAudioLabel, volume, volumeValue, volumeControls, volumeGesture, volumePath: cue.path, customColor: Boolean(validCueColor(cue.color)), play, up, down, first: siblingIndex === 0, last: siblingIndex === siblings.length - 1 });
   });
   renderStageSettings(); renderEditAvailability();
+}
+function dmxChoiceKey(action) {
+  if (!action?.kind) return '';
+  if (action.kind === 'black') return 'black';
+  return JSON.stringify([action.kind, action.profile, action.fixture || '', action.preset]);
+}
+function dmxPresetLabel(action) {
+  return action.kind === 'fixture' ? `${action.fixture} · ${action.preset}` : `${t('Global')} · ${action.preset}`;
+}
+function renderDMXChoice(select, action) {
+  const key = dmxChoiceKey(action);
+  const presets = dmxPresets.map(preset => option(dmxChoiceKey(preset), () => dmxPresetLabel(preset)));
+  select.replaceChildren(option('', () => t('None')), option('black', () => t('Black')), ...presets);
+  if (key && key !== 'black' && !presets.some(preset => preset.value === key)) {
+    const unavailable = option(key, () => t('Unavailable: {0}', {0: dmxPresetLabel(action)}));
+    unavailable.disabled = true;
+    select.append(unavailable);
+  }
+  select.value = key;
 }
 function renderBackgroundStatus() {
   if (!adminPage || !state) return;

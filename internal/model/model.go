@@ -71,6 +71,7 @@ type Cue struct {
 	Background bool       `json:"background,omitempty"`
 	KeepVideo  bool       `json:"keepVideo,omitempty"`
 	MixAudio   bool       `json:"mixAudio,omitempty"`
+	DMX        DMXAction  `json:"dmx,omitzero"`
 	Volume     *float64   `json:"volume,omitempty"`
 	Cache      Validation `json:"cache"`
 }
@@ -204,6 +205,7 @@ type Config struct {
 	Stage            StageSettings `json:"stage"`
 	Cues             []Cue         `json:"cues"`
 	Sections         []Section     `json:"sections"`
+	ShowDMXSection   bool          `json:"showDMXSection,omitempty"`
 }
 
 func DefaultConfig() Config {

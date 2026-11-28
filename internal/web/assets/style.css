@@ -353,6 +353,33 @@
 .dmx-delete-confirmation p { margin: 5px 0 10px; }
 .dmx-delete-primary { background: #af273a; color: #fff; border-color: #f4858a; }
 .dmx-delete-primary:hover:not(:disabled) { background: #8b2230; }
+.remote-heading-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 16px; }
+.remote-heading-row h2, .remote-heading-row label { margin: 0; }
+.cue-assignments { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
+.cue-assignments label { max-width: 100%; min-width: 0; }
+.cue-assignments select { min-width: 0; }
+.remote-dmx {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 8px max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  border-top: 1px solid var(--line);
+  background: #141b20;
+}
+.remote-dmx button {
+  flex: 0 0 auto;
+  max-width: min(85vw, 16rem);
+  min-height: 42px;
+  padding: 7px 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--dmx-fill, #293239);
+  color: var(--dmx-ink, inherit);
+}
+.remote-dmx button:hover:not(:disabled) { background: var(--dmx-fill, #35424a); }
 @media (max-width: 680px) {
   .dmx-inline-form[data-dmx-delete-controls] { grid-template-columns: 1fr; }
 }

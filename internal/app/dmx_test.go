@@ -1,0 +1,118 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"smartstage/internal/model"
+	"smartstage/internal/playback"
+)
+
+func TestDMXCuesAndRemotePresets(t *testing.T) {
+	s, native, _, _ := sceneSetup(t, model.StageSettings{})
+	global := model.DMXAction{Kind: "global", Profile: "default", Preset: "Opening"}
+	black := model.DMXAction{Kind: "black"}
+	applied := make(chan model.DMXAction, 8)
+	s.SetDMXControl(func(_ context.Context, action model.DMXAction) error {
+		applied <- action
+		return nil
+	})
+	s.SetDMXPresets(1, []model.DMXPreset{{DMXAction: global, Color: "#21a05f"}})
+	config := s.Playlist()
+	edit := PlaylistEdit{ExpectedRevision: config.PlaylistRevision}
+	for _, cue := range config.Cues {
+		item := CueEdit{ID: cue.ID, Label: cue.Label, Path: cue.Path}
+		switch cue.ID {
+		case "music":
+			item.DMX = &global
+		case "image":
+			item.DMX = &black
+		}
+		edit.Cues = append(edit.Cues, item)
+	}
+	saved, err := s.EditPlaylist(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitAction := func(want model.DMXAction) {
+		t.Helper()
+		select {
+		case got := <-applied:
+			if got != want {
+				t.Fatalf("DMX action = %+v, want %+v", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("did not receive DMX action %+v", want)
+		}
+	}
+	presets := s.Snapshot(true).DMXPresets
+	state := s.Snapshot(false)
+	request := PlayRequest{RequestID: "dmx-hidden-001", InstanceID: state.InstanceID, StopEpoch: state.StopEpoch, Action: "dmx", CueID: presets[0].ID}
+	if len(state.DMXPresets) != 0 {
+		t.Fatal("remote received DMX presets before opt-in")
+	}
+	if _, err := s.Play(request); err == nil {
+		t.Fatal("remote recalled a preset before opt-in")
+	}
+	if _, err := play(s, "music", "dmx-music-001"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return native.latest().ForegroundID != 0 })
+	if len(applied) != 0 {
+		t.Fatal("DMX ran before playback started")
+	}
+	scene := native.latest()
+	event := playback.Event{Kind: "playing", Generation: scene.ForegroundID, SceneRevision: scene.Revision, TransportRevision: scene.TransportRevision}
+	s.nativeEvent(event)
+	waitAction(global)
+	s.nativeEvent(event)
+	if _, err := play(s, "image", "dmx-image-001"); err != nil {
+		t.Fatal(err)
+	}
+	waitAction(black)
+
+	file, err := s.ExportPlaylist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodePlaylist(strings.NewReader(string(data)))
+	if err != nil || decoded.Cues[0].DMX != global || decoded.Cues[2].DMX != black {
+		t.Fatalf("playlist round trip lost DMX actions: %v", err)
+	}
+	enabled := true
+	edit = PlaylistEdit{ExpectedRevision: saved.PlaylistRevision, ShowDMXSection: &enabled}
+	for _, cue := range saved.Cues {
+		edit.Cues = append(edit.Cues, CueEdit{ID: cue.ID, Label: cue.Label, Path: cue.Path})
+	}
+	updated, err := s.EditPlaylist(edit)
+	if err != nil || updated.Cues[0].DMX != global || !updated.ShowDMXSection {
+		t.Fatalf("enabling the remote row lost the saved lighting assignment: %v", err)
+	}
+	state = s.Snapshot(false)
+	if !state.ShowDMXSection || len(state.DMXPresets) != 1 || state.DMXPresets[0].Color != "#21a05f" {
+		t.Fatalf("remote DMX catalog was not enabled: %+v", state.DMXPresets)
+	}
+	request.RequestID = "dmx-remote-001"
+	if _, err := s.Play(request); err != nil {
+		t.Fatal(err)
+	}
+	waitAction(global)
+	if ack, err := s.Play(request); err != nil || !ack.Duplicate {
+		t.Fatalf("duplicate recall was not idempotent: %+v %v", ack, err)
+	}
+	if state := s.Snapshot(true); state.ActiveCueID != "music" || state.State != "playing" {
+		t.Fatal("remote lighting interrupted the music")
+	}
+	s.SetDMXPresets(2, nil)
+	request.RequestID = "dmx-deleted-001"
+	if _, err := s.Play(request); err == nil {
+		t.Fatal("remote recalled a deleted preset")
+	}
+}

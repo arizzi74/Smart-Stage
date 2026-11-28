@@ -86,6 +86,7 @@ func (a *API) dmxRequest(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "invalid_json", "Send an empty JSON object")
 			return
 		}
+		a.app.CancelCueDMX()
 		state, err := fixture.Black(r.Context())
 		if err != nil {
 			failDMX(w, err)

@@ -94,6 +94,9 @@ type State struct {
 	BackgroundOverrideCueID string              `json:"backgroundOverrideCueId"`
 	ImageCueID              string              `json:"imageCueId"`
 	BackgroundError         string              `json:"backgroundError"`
+	DMXError                string              `json:"dmxError,omitempty"`
+	ShowDMXSection          bool                `json:"showDMXSection,omitempty"`
+	DMXPresets              []DMXPresetView     `json:"dmxPresets,omitempty"`
 	ResolvedAudioID         string              `json:"resolvedAudioId"`
 	StageEnabled            bool                `json:"stageEnabled"`
 	OutputFault             bool                `json:"outputFault"`
@@ -119,51 +122,58 @@ type loadJob struct {
 	outputs     model.Outputs
 	stageSerial uint64
 	mix         bool
+	lighting    cueLighting
 }
 
 type Service struct {
-	mu                 sync.Mutex
-	editMu             sync.Mutex // only persistence operations; never acquired by STOP
-	backend            playback.Backend
-	files              *files.Browser
-	store              Persistence
-	config             model.Config
-	state              State
-	ctx                context.Context
-	cancel             context.CancelFunc
-	loadCancel         context.CancelFunc
-	loads              chan loadJob // latest-only mailbox, no cue queue
-	validation         chan struct{}
-	requests           map[string]cachedRequest
-	requestOrder       []string
-	subscribers        map[chan struct{}]struct{}
-	removing           map[string]bool
-	configBusy         bool
-	stageEnablePending bool
-	closed             bool
-	sceneRevision      uint64
-	sceneGeneration    uint64
-	stageSerial        uint64
-	stageDesired       bool
-	foreground         presentationSource
-	audioLayers        []presentationSource
-	pending            presentationSource
-	mixPending         map[string]*pendingAudio
-	mixLoads           chan loadJob
-	generationSequence uint64
-	transportSequence  uint64
-	backgroundMuted    bool
-	image              presentationSource
-	background         presentationSource
-	visualLoads        chan visualJob
-	backgroundLoads    chan visualJob
-	visualSequence     uint64
-	backgroundSequence uint64
-	visualCancel       context.CancelFunc
-	backgroundCancel   context.CancelFunc
-	pendingImageID     string
-	legacyForegroundID uint64
-	legacyStage        bool
+	mu                  sync.Mutex
+	editMu              sync.Mutex // only persistence operations; never acquired by STOP
+	backend             playback.Backend
+	files               *files.Browser
+	store               Persistence
+	config              model.Config
+	state               State
+	ctx                 context.Context
+	cancel              context.CancelFunc
+	loadCancel          context.CancelFunc
+	loads               chan loadJob // latest-only mailbox, no cue queue
+	validation          chan struct{}
+	requests            map[string]cachedRequest
+	requestOrder        []string
+	subscribers         map[chan struct{}]struct{}
+	removing            map[string]bool
+	configBusy          bool
+	stageEnablePending  bool
+	closed              bool
+	sceneRevision       uint64
+	sceneGeneration     uint64
+	stageSerial         uint64
+	stageDesired        bool
+	foreground          presentationSource
+	audioLayers         []presentationSource
+	pending             presentationSource
+	mixPending          map[string]*pendingAudio
+	mixLoads            chan loadJob
+	generationSequence  uint64
+	transportSequence   uint64
+	backgroundMuted     bool
+	image               presentationSource
+	background          presentationSource
+	visualLoads         chan visualJob
+	backgroundLoads     chan visualJob
+	visualSequence      uint64
+	backgroundSequence  uint64
+	visualCancel        context.CancelFunc
+	backgroundCancel    context.CancelFunc
+	pendingImageID      string
+	legacyForegroundID  uint64
+	legacyStage         bool
+	dmxApply            func(context.Context, model.DMXAction) error
+	dmxPresets          []DMXPresetView
+	dmxSettingsRevision uint64
+	dmxJobs             chan cueDMXJob
+	dmxEpoch            uint64
+	dmxSequence         uint64
 }
 
 func New(backend playback.Backend, browser *files.Browser, store Persistence, config model.Config) *Service {
@@ -178,7 +188,7 @@ func New(backend playback.Backend, browser *files.Browser, store Persistence, co
 	}
 	s := &Service{backend: backend, files: browser, store: store, config: config.Clone(), ctx: ctx, cancel: cancel,
 		loads: make(chan loadJob, 1), mixLoads: make(chan loadJob, model.MaxCues), mixPending: map[string]*pendingAudio{}, validation: make(chan struct{}, 1), requests: map[string]cachedRequest{},
-		subscribers: map[chan struct{}]struct{}{}, removing: map[string]bool{}, visualLoads: make(chan visualJob, 1), backgroundLoads: make(chan visualJob, 1)}
+		subscribers: map[chan struct{}]struct{}{}, removing: map[string]bool{}, visualLoads: make(chan visualJob, 1), backgroundLoads: make(chan visualJob, 1), dmxJobs: make(chan cueDMXJob, 1)}
 	s.generationSequence = 1
 	s.state = State{InstanceID: identity.New(), Revision: 1, State: "stopped", Generation: 1, StopEpoch: 1, MasterVolume: model.DefaultMasterVolume}
 	// Cached results never prove readiness in a new process.
@@ -191,7 +201,8 @@ func New(backend playback.Backend, browser *files.Browser, store Persistence, co
 	go s.visualLoop(s.visualLoads, false)
 	go s.visualLoop(s.backgroundLoads, true)
 	s.mu.Lock()
-	s.selectBackgroundLocked(config.Stage.BackgroundCueID)
+	go s.dmxLoop()
+	s.selectBackgroundLocked(config.Stage.BackgroundCueID, cueLighting{})
 	s.mu.Unlock()
 	return s
 }
@@ -201,6 +212,13 @@ func (s *Service) Snapshot(admin bool) State {
 	defer s.mu.Unlock()
 	out := s.state
 	out.PlaylistRevision = s.config.PlaylistRevision
+	out.ShowDMXSection = s.config.ShowDMXSection
+	if admin || out.ShowDMXSection {
+		out.DMXPresets = s.dmxPresets
+	}
+	if !admin {
+		out.DMXError = ""
+	}
 	out.Outputs = s.config.Outputs
 	out.Stage = s.config.Stage
 	out.Sections = append([]model.Section{}, s.config.Sections...)
@@ -332,6 +350,12 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 	if r.StopEpoch != s.state.StopEpoch {
 		return Ack{}, problem("stale_epoch", "STOP invalidated this PLAY; refresh state before an intentional new cue")
 	}
+	if r.Action == "dmx" {
+		if err := s.remoteDMXLocked(r); err != nil {
+			return Ack{}, err
+		}
+		return s.rememberLocked(r.RequestID, hash), nil
+	}
 	if r.Action == "volume" {
 		if r.Volume == nil || !model.ValidVolume(*r.Volume) || r.CueID != "" || r.Position != nil {
 			return Ack{}, problem("invalid_volume", "Master volume must be between 0 and 100 percent")
@@ -394,14 +418,15 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 	if cue.Cache.Status == "missing" || cue.Cache.Status == "unsupported" || cue.Cache.Status == "error" {
 		return Ack{}, problem("cue_invalid", "Cue needs successful validation in Admin before playback")
 	}
+	lighting := cueLighting{action: cue.DMX, epoch: s.dmxEpoch}
 	if cue.Background {
 		s.state.BackgroundOverrideCueID = cue.ID
-		s.selectBackgroundLocked(cue.ID)
+		s.selectBackgroundLocked(cue.ID, lighting)
 		s.changedLocked()
 		return s.rememberLocked(r.RequestID, hash), nil
 	}
 	if cue.Cache.Media.Kind == "image" || cue.Cache.Media.Kind == "" && imageFile(cue.Path) {
-		s.selectImageLocked(*cue)
+		s.selectImageLocked(*cue, lighting)
 		s.changedLocked()
 		return s.rememberLocked(r.RequestID, hash), nil
 	}
@@ -425,7 +450,7 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 	// All preparation is serialized by loadLoop. Deadlines start at acceptance,
 	// including time awaiting that one worker; current native sources keep playing.
 	ctx, cancel := context.WithTimeout(s.ctx, 35*time.Second)
-	job := loadJob{ctx: ctx, generation: source.id, cue: *cue, outputs: s.config.Outputs, stageSerial: s.stageSerial, mix: mix}
+	job := loadJob{ctx: ctx, generation: source.id, cue: *cue, outputs: s.config.Outputs, stageSerial: s.stageSerial, mix: mix, lighting: lighting}
 	if mix {
 		s.mixPending[cue.ID] = &pendingAudio{source: source, cancel: cancel}
 		if !s.enqueueMixLocked(job) {
@@ -461,6 +486,7 @@ func (s *Service) stopLocked() {
 }
 
 func (s *Service) stopForegroundLocked(clearImage, hard bool) {
+	s.cancelCueDMXLocked()
 	s.invalidateLocked()
 	s.state.StopEpoch++
 	s.clearActiveLocked()
@@ -479,6 +505,7 @@ func (s *Service) stopForegroundLocked(clearImage, hard bool) {
 	s.changedLocked()
 }
 func (s *Service) failLocked(message string) {
+	s.cancelCueDMXLocked()
 	s.invalidateLocked()
 	s.state.StopEpoch++
 	s.clearActiveLocked()
@@ -619,10 +646,11 @@ func (s *Service) prepare(job loadJob) {
 			s.failLocked(err.Error())
 			return
 		}
+		s.triggerCueDMXLocked(job.lighting)
 		s.changedLocked()
 		return
 	}
-	source := presentationSource{id: job.generation, cueID: job.cue.ID, path: path, kind: cache.Media.Kind, hasAudio: cache.Media.HasAudio, audioID: resolvedAudio, duration: cache.Media.Duration, paused: pending.paused, transportRevision: pending.transportRevision, state: "loading", mixAudio: cache.Media.Kind == "audio" && job.cue.MixAudio}
+	source := presentationSource{id: job.generation, cueID: job.cue.ID, path: path, kind: cache.Media.Kind, hasAudio: cache.Media.HasAudio, audioID: resolvedAudio, duration: cache.Media.Duration, paused: pending.paused, transportRevision: pending.transportRevision, state: "loading", mixAudio: cache.Media.Kind == "audio" && job.cue.MixAudio, lighting: job.lighting}
 	s.removePendingLocked(job.generation)
 	if job.mix && source.kind != "audio" {
 		s.cancelOlderPreparationsLocked(source.id)

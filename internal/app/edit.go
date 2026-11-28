@@ -12,21 +12,23 @@ import (
 )
 
 type CueEdit struct {
-	ID         string   `json:"id"`
-	SectionID  *string  `json:"sectionId,omitempty"`
-	Label      string   `json:"label"`
-	Path       string   `json:"path"`
-	Color      *string  `json:"color,omitempty"`
-	Hidden     *bool    `json:"hidden,omitempty"`
-	Background *bool    `json:"background,omitempty"`
-	KeepVideo  *bool    `json:"keepVideo,omitempty"`
-	MixAudio   *bool    `json:"mixAudio,omitempty"`
-	Volume     *float64 `json:"volume,omitempty"`
+	ID         string           `json:"id"`
+	SectionID  *string          `json:"sectionId,omitempty"`
+	Label      string           `json:"label"`
+	Path       string           `json:"path"`
+	Color      *string          `json:"color,omitempty"`
+	Hidden     *bool            `json:"hidden,omitempty"`
+	Background *bool            `json:"background,omitempty"`
+	KeepVideo  *bool            `json:"keepVideo,omitempty"`
+	MixAudio   *bool            `json:"mixAudio,omitempty"`
+	DMX        *model.DMXAction `json:"dmx,omitempty"`
+	Volume     *float64         `json:"volume,omitempty"`
 }
 type PlaylistEdit struct {
 	ExpectedRevision uint64           `json:"expectedRevision"`
 	Cues             []CueEdit        `json:"cues"`
 	Sections         *[]model.Section `json:"sections,omitempty"`
+	ShowDMXSection   *bool            `json:"showDMXSection,omitempty"`
 }
 
 func (s *Service) EditPlaylist(edit PlaylistEdit) (model.Config, error) {
@@ -63,6 +65,9 @@ func (s *Service) editPlaylistTransactionLocked(edit PlaylistEdit, validate bool
 	seen := map[string]bool{}
 	next := base.Clone()
 	next.Cues = []model.Cue{}
+	if edit.ShowDMXSection != nil {
+		next.ShowDMXSection = *edit.ShowDMXSection
+	}
 	if edit.Sections != nil {
 		next.Sections = append([]model.Section{}, (*edit.Sections)...)
 	}
@@ -129,6 +134,13 @@ func (s *Service) editPlaylistTransactionLocked(edit PlaylistEdit, validate bool
 		if item.MixAudio != nil {
 			mixAudio = *item.MixAudio
 		}
+		dmx := previous.DMX
+		if item.DMX != nil {
+			dmx = *item.DMX
+		}
+		if !dmx.Valid() {
+			return model.Config{}, problem("invalid_dmx_action", "Choose None, Black, or a DMX preset.")
+		}
 		volume := previous.Volume
 		if item.Volume != nil {
 			if !model.ValidVolume(*item.Volume) {
@@ -149,7 +161,7 @@ func (s *Service) editPlaylistTransactionLocked(edit PlaylistEdit, validate bool
 		if background && cache.Status == "ready" && cache.Media.Kind != "image" && cache.Media.Kind != "video" {
 			return model.Config{}, problem("invalid_background", "Only image and video cues can act as background buttons")
 		}
-		next.Cues = append(next.Cues, model.Cue{ID: id, SectionID: sectionID, Label: label, Path: path, Color: color, Hidden: hidden, Background: background, KeepVideo: keepVideo, MixAudio: mixAudio, Volume: volume, Cache: cache})
+		next.Cues = append(next.Cues, model.Cue{ID: id, SectionID: sectionID, Label: label, Path: path, Color: color, Hidden: hidden, Background: background, KeepVideo: keepVideo, MixAudio: mixAudio, DMX: dmx, Volume: volume, Cache: cache})
 	}
 	removing := map[string]bool{}
 	for id, c := range old {
@@ -292,7 +304,7 @@ func (s *Service) ConfigureOutputs(ctx context.Context, out model.Outputs) error
 	s.stopForegroundLocked(true, true)
 	// Moving output configuration disarms presentation until explicitly enabled
 	// or a new intentional video cue starts with these choices.
-	s.selectBackgroundLocked(s.state.BackgroundCueID)
+	s.selectBackgroundLocked(s.state.BackgroundCueID, cueLighting{})
 	return nil
 }
 

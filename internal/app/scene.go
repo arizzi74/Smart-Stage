@@ -12,6 +12,7 @@ import (
 )
 
 type presentationSource struct {
+	lighting                        cueLighting
 	id                              uint64
 	cueID, path, kind, audioID      string
 	hasAudio                        bool
@@ -31,6 +32,7 @@ type visualJob struct {
 	cue                   model.Cue
 	outputs               model.Outputs
 	audio                 bool
+	lighting              cueLighting
 }
 
 type StageEdit struct {
@@ -153,15 +155,15 @@ func (s *Service) stopImageLocked() {
 	s.changedLocked()
 }
 
-func (s *Service) selectImageLocked(cue model.Cue) {
+func (s *Service) selectImageLocked(cue model.Cue, lighting cueLighting) {
 	s.clearImageLocked()
 	ctx, cancel := context.WithCancel(s.ctx)
 	s.visualCancel = cancel
 	s.pendingImageID = cue.ID
-	s.visualLoads <- visualJob{ctx: ctx, sequence: s.visualSequence, stageSerial: s.stageSerial, cue: cue, outputs: s.config.Outputs}
+	s.visualLoads <- visualJob{ctx: ctx, sequence: s.visualSequence, stageSerial: s.stageSerial, cue: cue, outputs: s.config.Outputs, lighting: lighting}
 }
 
-func (s *Service) selectBackgroundLocked(id string) {
+func (s *Service) selectBackgroundLocked(id string, lighting cueLighting) {
 	s.backgroundSequence++
 	s.backgroundMuted = false
 	if s.backgroundCancel != nil {
@@ -187,7 +189,7 @@ func (s *Service) selectBackgroundLocked(id string) {
 		}
 		ctx, cancel := context.WithCancel(s.ctx)
 		s.backgroundCancel = cancel
-		s.backgroundLoads <- visualJob{ctx: ctx, sequence: s.backgroundSequence, stageSerial: s.stageSerial, cue: cue, outputs: s.config.Outputs, audio: s.config.Stage.BackgroundAudio}
+		s.backgroundLoads <- visualJob{ctx: ctx, sequence: s.backgroundSequence, stageSerial: s.stageSerial, cue: cue, outputs: s.config.Outputs, audio: s.config.Stage.BackgroundAudio, lighting: lighting}
 		return
 	}
 	s.background = presentationSource{}
@@ -196,7 +198,7 @@ func (s *Service) selectBackgroundLocked(id string) {
 
 func (s *Service) clearBackgroundOverrideLocked() {
 	s.state.BackgroundOverrideCueID = ""
-	s.selectBackgroundLocked(s.config.Stage.BackgroundCueID)
+	s.selectBackgroundLocked(s.config.Stage.BackgroundCueID, cueLighting{})
 }
 
 func resolveAudio(devices playback.Devices, preference string) (string, error) {
@@ -287,6 +289,9 @@ func (s *Service) prepareVisual(job visualJob, background bool) {
 		s.failLocked(e.Error())
 		return
 	}
+	if err == nil {
+		s.triggerCueDMXLocked(job.lighting)
+	}
 	s.changedLocked()
 }
 
@@ -353,7 +358,7 @@ func (s *Service) ConfigureStage(ctx context.Context, edit StageEdit) (model.Con
 	if old.BackgroundCueID != next.Stage.BackgroundCueID {
 		s.clearBackgroundOverrideLocked()
 	} else if old.BackgroundAudio != next.Stage.BackgroundAudio {
-		s.selectBackgroundLocked(s.state.BackgroundCueID)
+		s.selectBackgroundLocked(s.state.BackgroundCueID, cueLighting{})
 	}
 	if err := s.applySceneLocked(false); err != nil {
 		s.failLocked(err.Error())

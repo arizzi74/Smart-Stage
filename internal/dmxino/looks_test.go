@@ -5,9 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"smartstage/internal/model"
 )
 
 func patchFixture(name string, start int, masters []bool) Fixture {
@@ -104,12 +107,29 @@ func TestGlobalPresetAndPortableConfiguration(t *testing.T) {
 	if _, err := m.SaveGlobalPreset(t.Context(), state.Session, settings.Revision-1, "Stale"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("stale global save: %v", err)
 	}
+	layout = m.Settings().Layout
+	layout.Profiles = slices.Clone(layout.Profiles)
+	layout.Profiles[0].GlobalPresets = slices.Clone(layout.Profiles[0].GlobalPresets)
+	layout.Profiles[0].GlobalPresets[0].Color = "#a9015f"
+	settings, err = m.SaveLayout(settings.Revision, layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err = m.SaveGlobalPreset(t.Context(), state.Session, settings.Revision, "Show")
+	if err != nil || settings.Layout.Profiles[0].GlobalPresets[0].Color != "#a9015f" {
+		t.Fatalf("saving a global preset lost its color: %v", err)
+	}
 	for _, channel := range []int{1, 8, 20, 100, 107, 512} {
 		if err := m.Write(t.Context(), state.Session, channel, 123); err != nil {
 			t.Fatal(err)
 		}
 	}
-	recalled, err := m.RecallGlobalPreset(t.Context(), state.Session, settings.Revision, "Show")
+	revision, choices := m.CuePresets()
+	if revision != settings.Revision || len(choices) != 2 || choices[0].Color != "#a9015f" || choices[1].Fixture != "Front" {
+		t.Fatalf("wrong active DMX choices: %+v", choices)
+	}
+	err = m.ApplyCueDMX(t.Context(), choices[0].DMXAction)
+	recalled := m.Snapshot()
 	if err != nil || recalled.Levels[0] != 80 || recalled.Levels[7] != 33 || recalled.Levels[99] != 82 ||
 		recalled.Levels[106] != 30 || recalled.Levels[511] != 77 || recalled.Levels[19] != 123 {
 		t.Fatalf("global recall changed the wrong range or missed a fixture: %v", err)
@@ -134,8 +154,11 @@ func TestGlobalPresetAndPortableConfiguration(t *testing.T) {
 		t.Fatalf("import should create a copy and preserve connection and live output: %v", err)
 	}
 	newProfile := imported.Layout.activeProfile()
-	if len(newProfile.GlobalPresets) != 1 || len(newProfile.Fixtures) != 3 || !newProfile.Fixtures[0].Masters[0] || !newProfile.Fixtures[0].Presets[0].FadeIn {
+	if len(newProfile.GlobalPresets) != 1 || newProfile.GlobalPresets[0].Color != "#a9015f" || len(newProfile.Fixtures) != 3 || !newProfile.Fixtures[0].Masters[0] || !newProfile.Fixtures[0].Presets[0].FadeIn {
 		t.Fatal("configuration copy omitted fixture flags or presets")
+	}
+	if err := m.ApplyCueDMX(t.Context(), model.DMXAction{Kind: "global", Profile: "default", Preset: "Show"}); !errors.Is(err, ErrPreset) {
+		t.Fatalf("recalled a preset from an inactive configuration: %v", err)
 	}
 	if _, err := DecodeConfiguration(strings.NewReader(`{"format":"smartstage-dmx","version":1,"connection":{"code":"012345"}}`)); !errors.Is(err, ErrConfigurationFile) {
 		t.Fatalf("configuration import accepted credentials: %v", err)

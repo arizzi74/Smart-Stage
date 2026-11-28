@@ -7,6 +7,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"smartstage/internal/model"
 )
 
 const configurationFormat = "smartstage-dmx"
@@ -57,7 +59,7 @@ func (m *Mixer) ImportConfiguration(revision uint64, document ConfigurationFile)
 	for n := 2; taken[strings.ToLower(profile.Name)]; n++ {
 		suffix := fmt.Sprintf(" (%d)", n)
 		base := document.Profile.Name
-		for len(base)+len(suffix) > maxNameBytes {
+		for len(base)+len(suffix) > model.DMXNameLimit {
 			_, size := utf8.DecodeLastRuneInString(base)
 			base = base[:len(base)-size]
 		}

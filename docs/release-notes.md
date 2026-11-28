@@ -1,7 +1,7 @@
-Smart Stage v1.9.6 adds deletion controls in **DMX Fixture** on Apple Silicon Macs.
+Smart Stage v1.9.7 adds lighting controls to the playlist and remote on Apple Silicon Macs.
 
-- Delete the selected fixture preset, global preset, or mixer configuration. **Edit fixture** also includes **Delete fixture**.
-- Confirm each deletion before saving. Deleting a fixture removes its own presets. Deleting a named configuration removes its fixtures and presets. Deleting `default` leaves an empty `default` configuration.
-- These edits affect the saved setup. Use **BLACK** to turn off lights while editing.
+- Choose **None**, **Black**, or a fixture or global DMX preset for each playlist item. Smart Stage applies the selection when the item starts, and playlist files keep the assignments.
+- Enable **Show DMX Section** in **Remote control** to display a scrollable row of preset buttons at the bottom of the remote. Set each global preset’s button color in **DMX Fixture**.
+- Select an existing fixture or global preset and click **Save to selected** to replace its stored levels under the same name.
 
 Quit and reopen Smart Stage to install this Apple Silicon update before playback.

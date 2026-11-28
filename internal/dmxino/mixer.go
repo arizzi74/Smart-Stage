@@ -26,6 +26,7 @@ type Mixer struct {
 	reconnectError string
 	autoCancel     context.CancelFunc
 	autoDone       chan struct{}
+	layoutChanged  func()
 }
 
 func Open(ctx context.Context, dir string) (*Mixer, error) {
@@ -147,6 +148,12 @@ func (m *Mixer) SaveLayout(revision uint64, layout Layout) (Settings, error) {
 		return Settings{}, err
 	}
 	m.mu.Lock()
+	var notify func()
+	defer func() {
+		if notify != nil {
+			notify()
+		}
+	}()
 	defer m.mu.Unlock()
 	if revision != m.settings.Revision {
 		return Settings{}, ErrConflict
@@ -157,7 +164,14 @@ func (m *Mixer) SaveLayout(revision uint64, layout Layout) (Settings, error) {
 		return Settings{}, err
 	}
 	m.settings = next
+	notify = m.layoutChanged
 	return next, nil
+}
+
+func (m *Mixer) SetLayoutChanged(notify func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.layoutChanged = notify
 }
 
 func (m *Mixer) Write(ctx context.Context, session uint64, channel, level int) error {

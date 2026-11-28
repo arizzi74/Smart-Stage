@@ -8,7 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
+
+	"smartstage/internal/model"
 )
 
 const (
@@ -18,7 +19,6 @@ const (
 	maxProfiles    = 16
 	maxFixtures    = 32
 	maxPresets     = 32
-	maxNameBytes   = 64
 )
 
 var (
@@ -51,6 +51,7 @@ type Profile struct {
 type GlobalPreset struct {
 	Name   string         `json:"name"`
 	Levels []ChannelLevel `json:"levels"`
+	Color  string         `json:"color,omitempty"`
 }
 
 type ChannelLevel struct {
@@ -102,7 +103,7 @@ func defaultSettings() Settings {
 }
 
 func validLabel(s string) bool {
-	return len(s) <= maxNameBytes && s == strings.TrimSpace(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+	return model.ValidDMXLabel(s)
 }
 
 func uniqueName(name string, seen map[string]bool) bool {
@@ -166,7 +167,7 @@ func validGlobalPresets(presets []GlobalPreset) bool {
 	}
 	names := map[string]bool{}
 	for _, preset := range presets {
-		if !uniqueName(preset.Name, names) || len(preset.Levels) == 0 || len(preset.Levels) > Channels {
+		if !uniqueName(preset.Name, names) || len(preset.Levels) == 0 || len(preset.Levels) > Channels || !model.ValidCueColor(preset.Color) {
 			return false
 		}
 		var seen [Channels]bool

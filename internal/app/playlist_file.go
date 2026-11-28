@@ -29,16 +29,17 @@ type PlaylistFile struct {
 }
 
 type PlaylistFileCue struct {
-	ID         string   `json:"id"`
-	SectionID  string   `json:"sectionId"`
-	Label      string   `json:"label"`
-	Path       string   `json:"path"`
-	Color      string   `json:"color,omitempty"`
-	Hidden     bool     `json:"hidden,omitempty"`
-	Background bool     `json:"background,omitempty"`
-	KeepVideo  bool     `json:"keepVideo,omitempty"`
-	MixAudio   bool     `json:"mixAudio,omitempty"`
-	Volume     *float64 `json:"volume,omitempty"`
+	ID         string          `json:"id"`
+	SectionID  string          `json:"sectionId"`
+	Label      string          `json:"label"`
+	Path       string          `json:"path"`
+	Color      string          `json:"color,omitempty"`
+	Hidden     bool            `json:"hidden,omitempty"`
+	Background bool            `json:"background,omitempty"`
+	KeepVideo  bool            `json:"keepVideo,omitempty"`
+	MixAudio   bool            `json:"mixAudio,omitempty"`
+	DMX        model.DMXAction `json:"dmx,omitzero"`
+	Volume     *float64        `json:"volume,omitempty"`
 }
 
 type PlaylistLoad struct {
@@ -112,6 +113,9 @@ func validatePlaylistFile(playlist PlaylistFile) error {
 		if !model.ValidCueColor(cue.Color) {
 			return problem("invalid_color", "Cue colors must be empty for the default or use #RRGGBB")
 		}
+		if !cue.DMX.Valid() {
+			return problem("invalid_dmx_action", "Choose None, Black, or a DMX preset.")
+		}
 		if cue.Volume != nil && !model.ValidVolume(*cue.Volume) {
 			return problem("invalid_volume", "Track volume must be between 0 and 100 percent")
 		}
@@ -133,7 +137,7 @@ func (s *Service) ExportPlaylist() (PlaylistFile, error) {
 	file := PlaylistFile{Format: playlistFileFormat, Version: playlistFileVersion, Stage: s.config.Stage, Sections: append([]model.Section{}, s.config.Sections...), Cues: make([]PlaylistFileCue, 0, len(s.config.Cues))}
 	for _, cue := range s.config.Cues {
 		volume := cue.PlaybackVolume()
-		file.Cues = append(file.Cues, PlaylistFileCue{ID: cue.ID, SectionID: cue.SectionID, Label: cue.Label, Path: cue.Path, Color: cue.Color, Hidden: cue.Hidden, Background: cue.Background, KeepVideo: cue.KeepVideo, MixAudio: cue.MixAudio, Volume: &volume})
+		file.Cues = append(file.Cues, PlaylistFileCue{ID: cue.ID, SectionID: cue.SectionID, Label: cue.Label, Path: cue.Path, Color: cue.Color, Hidden: cue.Hidden, Background: cue.Background, KeepVideo: cue.KeepVideo, MixAudio: cue.MixAudio, DMX: cue.DMX, Volume: &volume})
 	}
 	return file, nil
 }
@@ -192,7 +196,7 @@ func (s *Service) LoadPlaylist(load PlaylistLoad) (model.Config, error) {
 			value := *volume
 			volume = &value
 		}
-		next.Cues = append(next.Cues, model.Cue{ID: id, SectionID: sectionIDs[cue.SectionID], Label: cue.Label, Path: resolved, Color: cue.Color, Hidden: cue.Hidden, Background: cue.Background, KeepVideo: cue.KeepVideo, MixAudio: cue.MixAudio, Volume: volume, Cache: model.Validation{Status: "unchecked"}})
+		next.Cues = append(next.Cues, model.Cue{ID: id, SectionID: sectionIDs[cue.SectionID], Label: cue.Label, Path: resolved, Color: cue.Color, Hidden: cue.Hidden, Background: cue.Background, KeepVideo: cue.KeepVideo, MixAudio: cue.MixAudio, DMX: cue.DMX, Volume: volume, Cache: model.Validation{Status: "unchecked"}})
 	}
 	next.Stage = load.Playlist.Stage
 	next.Stage.BackgroundCueID = ids[load.Playlist.Stage.BackgroundCueID]
@@ -228,7 +232,7 @@ func (s *Service) LoadPlaylist(load PlaylistLoad) (model.Config, error) {
 	s.state.LastError = ""
 	s.stageSerial++
 	if !s.closed {
-		s.selectBackgroundLocked(next.Stage.BackgroundCueID)
+		s.selectBackgroundLocked(next.Stage.BackgroundCueID, cueLighting{})
 		s.changedLocked()
 	}
 	result := s.config.Clone()

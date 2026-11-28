@@ -193,6 +193,10 @@ func (s *Service) sourceEventLocked(e playback.Event) {
 			return
 		}
 		source.state = e.Kind
+		if e.Kind == "playing" {
+			s.triggerCueDMXLocked(source.lighting)
+			source.lighting = cueLighting{}
+		}
 		source.seekPending = false
 		if finitePosition(e.Position) {
 			source.position = e.Position

@@ -94,6 +94,9 @@ func validate(c model.Config) error {
 		if !model.ValidCueColor(cue.Color) {
 			return errors.New("invalid cue color; use empty or #RRGGBB")
 		}
+		if !cue.DMX.Valid() {
+			return errors.New("invalid cue DMX action")
+		}
 		if cue.Volume != nil && !model.ValidVolume(*cue.Volume) {
 			return errors.New("invalid track volume; use a value between 0 and 1")
 		}

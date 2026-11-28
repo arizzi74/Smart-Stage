@@ -83,6 +83,7 @@ func (m *Mixer) SaveGlobalPreset(ctx context.Context, session, revision uint64, 
 			profile.GlobalPresets = append(profile.GlobalPresets, preset)
 		} else {
 			preset.Name = profile.GlobalPresets[index].Name
+			preset.Color = profile.GlobalPresets[index].Color
 			profile.GlobalPresets[index] = preset
 		}
 		layout.Profiles[i] = profile

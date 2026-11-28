@@ -20,12 +20,18 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   const presetFadeIn = find('dmx-preset-fade-in');
   const presetFadeOut = find('dmx-preset-fade-out');
   const recall = find('dmx-recall');
+  const saveSelectedPreset = find('dmx-save-selected-preset');
+  const presetSaveMessage = find('dmx-preset-save-message');
   const fadeIn = find('dmx-fade-in');
   const fadeOut = find('dmx-fade-out');
   const fadeSeconds = find('dmx-fade-seconds');
   const globalPreset = find('dmx-global-preset');
   const globalName = find('dmx-global-name');
   const globalRecall = find('dmx-global-recall');
+  const saveSelectedGlobal = find('dmx-save-selected-global');
+  const globalSaveMessage = find('dmx-global-save-message');
+  const globalColor = find('dmx-global-color');
+  const resetGlobalColor = find('dmx-global-color-reset');
   const fileInput = find('dmx-file-input');
   const fileMessage = find('dmx-file-message');
   const edit = find('dmx-edit');
@@ -140,6 +146,8 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   }
 
   function renderLayout(chosenPreset = '') {
+    showPresetSaved(presetSaveMessage);
+    showPresetSaved(globalSaveMessage);
     const previousGlobalPreset = globalPreset.value;
     activeProfile = layout?.profiles.find(item => item.name === layout.active);
     const fixtures = activeProfile?.fixtures ?? [];
@@ -214,11 +222,18 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
     globalPreset.disabled = disabled || !activeProfile?.globalPresets?.length;
+    const selectedGlobal = activeProfile?.globalPresets?.find(item => item.name === globalPreset.value);
+    find('dmx-global-color-controls').hidden = !selectedGlobal;
+    globalColor.value = selectedGlobal?.color || '#293239';
+    globalColor.disabled = disabled || !selectedGlobal;
+    resetGlobalColor.disabled = disabled || !selectedGlobal?.color;
     globalRecall.disabled = !live || !globalPreset.value;
+    saveSelectedGlobal.disabled = globalRecall.disabled;
     globalName.disabled = !live || !activeProfile?.fixtures.length;
     find('dmx-global-save').querySelector('button').disabled = globalName.disabled;
     preset.disabled = disabled || !activeFixture?.presets.length;
     recall.disabled = !live || !preset.value;
+    saveSelectedPreset.disabled = recall.disabled;
     const canFade = activeFixture?.masters?.some((master, i) => master && activeFixture.start + i <= channelCount);
     find('dmx-fade-tools').hidden = !canFade;
     fadeIn.disabled = !canFade || !live || !preset.value;
@@ -488,18 +503,45 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       next.active = name;
     })) field.value = '';
   });
-  find('dmx-global-save').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!canWrite() || sending || pending.size) return;
-    const name = globalName.value.trim();
+  function showPresetSaved(message, name = '') {
+    message.hidden = !name;
+    localizedText(message, () => name ? t('Saved preset “{0}”.', {0: name}) : '');
+  }
+
+  async function saveGlobalPreset(name) {
+    if (!canWrite() || sending || pending.size) return false;
+    showPresetSaved(globalSaveMessage);
     const body = {session: state.session, revision, preset: name};
-    if (await perform('save', async () => {
+    return perform('save', async () => {
       useSettings(await api('POST', '/api/dmx/global-save', body), false);
       const saved = activeProfile.globalPresets.find(item => item.name.toLowerCase() === name.toLowerCase());
-      if (saved) globalPreset.value = saved.name;
-    })) globalName.value = '';
+      if (saved) {
+        globalPreset.value = saved.name;
+        showPresetSaved(globalSaveMessage, saved.name);
+      }
+    });
+  }
+  find('dmx-global-save').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (await saveGlobalPreset(globalName.value.trim())) globalName.value = '';
   });
-  globalPreset.addEventListener('change', renderAvailability);
+  saveSelectedGlobal.addEventListener('click', () => {
+    if (!saveSelectedGlobal.disabled) void saveGlobalPreset(globalPreset.value);
+  });
+  globalPreset.addEventListener('change', () => {
+    showPresetSaved(globalSaveMessage);
+    renderAvailability();
+  });
+  function saveGlobalColor(color) {
+    const name = globalPreset.value;
+    if (globalColor.disabled || !name) return;
+    void editLayout((_next, current) => {
+      const selectedGlobal = current.globalPresets.find(item => item.name === name);
+      if (selectedGlobal) selectedGlobal.color = color;
+    });
+  }
+  globalColor.addEventListener('change', () => saveGlobalColor(globalColor.value));
+  resetGlobalColor.addEventListener('click', () => saveGlobalColor(''));
   globalRecall.addEventListener('click', async () => {
     if (!canWrite() || sending || pending.size || !globalPreset.value) return;
     const body = {session: state.session, revision, preset: globalPreset.value};
@@ -595,21 +637,33 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       Object.assign(fixture, {name, start: channel, labels, masters});
     }, name)) edit.open = false;
   });
-  find('dmx-preset-form').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!canWrite() || sending || pending.size || !activeFixture) return;
-    const enteredName = presetName.value.trim();
+  async function saveFixturePreset(enteredName) {
+    if (!canWrite() || sending || pending.size || !activeFixture) return false;
+    showPresetSaved(presetSaveMessage);
     const existing = activeFixture.presets.find(item => item.name.toLowerCase() === enteredName.toLowerCase());
     const name = existing?.name ?? enteredName;
     const levels = Array.from({length: faderCount}, (_, i) => state.levels[activeFixture.start + i - 1] ?? 0);
     const saved = {name, levels, fadeIn: presetFadeIn.checked, fadeOut: presetFadeOut.checked};
-    if (await editLayout((_, __, fixture) => {
+    const ok = await editLayout((_, __, fixture) => {
       const preset = fixture.presets.find(item => item.name === name);
       if (preset) Object.assign(preset, saved);
       else fixture.presets.push(saved);
-    }, selected, name)) presetName.value = '';
+    }, selected, name);
+    if (ok) showPresetSaved(presetSaveMessage, name);
+    return ok;
+  }
+  find('dmx-preset-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (await saveFixturePreset(presetName.value.trim())) presetName.value = '';
   });
-  preset.addEventListener('change', () => { showPresetFlags(); renderAvailability(); });
+  saveSelectedPreset.addEventListener('click', () => {
+    if (!saveSelectedPreset.disabled) void saveFixturePreset(preset.value);
+  });
+  preset.addEventListener('change', () => {
+    showPresetSaved(presetSaveMessage);
+    showPresetFlags();
+    renderAvailability();
+  });
   recall.addEventListener('click', async () => {
     if (!canWrite() || sending || pending.size || !activeFixture || !preset.value) return;
     const body = {session: state.session, revision, fixture: activeFixture.name, preset: preset.value};

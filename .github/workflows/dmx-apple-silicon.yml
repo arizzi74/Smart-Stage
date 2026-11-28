@@ -1,7 +1,7 @@
 name: Publish DMX Fixture for Apple Silicon
 on:
   push:
-    tags: [v1.9.6]
+    tags: [v1.9.7]
 permissions:
   contents: read
 jobs:
@@ -16,8 +16,8 @@ jobs:
         with:
           go-version: '1.26.11'
           cache: false
-      - name: Test DMXino, Admin access and release discovery
-        run: go test -race ./internal/dmxino ./internal/httpapi ./internal/playlistfile ./internal/update
+      - name: Test cue lighting, DMXino, Admin access and release discovery
+        run: go test -race ./internal/app ./internal/dmxino ./internal/httpapi ./internal/playlistfile ./internal/update
       - name: Build Apple Silicon archives
         run: bash scripts/build.sh darwin arm64
       - name: Verify native architecture, package and launch
@@ -102,8 +102,8 @@ jobs:
       cancel-in-progress: false
     env:
       VERSION: ${{ github.ref_name }}
-      PREVIOUS_VERSION: v1.9.5
-      PREVIOUS_SOURCE: a9f5f7f3067cbd111ed8139a8607c63b44d339cc
+      PREVIOUS_VERSION: v1.9.6
+      PREVIOUS_SOURCE: 9528e3c66fb3a3f2f6ef69af77ddd1afc67cd289
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16

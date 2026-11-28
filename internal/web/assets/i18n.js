@@ -2,6 +2,19 @@
 (() => {
   'use strict';
   const italian = {
+  "Show DMX Section": "Mostra sezione DMX",
+  "DMX presets": "Preset DMX",
+  "DMX preset": "Preset DMX",
+  "DMX preset for cue {0}": "Preset DMX per l’elemento {0}",
+  "DMX error": "Errore DMX",
+  "Global": "Globale",
+  "Black": "Black",
+  "Choose None, Black, or a DMX preset.": "Seleziona Nessuno, Black o un preset DMX.",
+  "Remote button color": "Colore del pulsante sul telecomando",
+  "Save to selected": "Salva nel preset selezionato",
+  "Save to selected global preset": "Salva nel preset globale selezionato",
+  "Save to selected fixture preset": "Salva nel preset della fixture selezionato",
+  "Saved preset “{0}”.": "Preset «{0}» salvato.",
   "Delete": "Elimina",
   "Delete configuration": "Elimina configurazione",
   "Delete global preset": "Elimina preset globale",
