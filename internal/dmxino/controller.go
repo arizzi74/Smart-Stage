@@ -165,6 +165,32 @@ func (c *Controller) recall(ctx context.Context, id uint64, start int, levels []
 func (c *Controller) changeLevels(ctx context.Context, id uint64, readCurrent bool, change func(*[Channels]byte)) (Snapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.changeLevelsLocked(ctx, id, readCurrent, change)
+}
+
+func (c *Controller) blackout(ctx context.Context, preserve [Channels]bool) (Snapshot, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.session == nil || ctx.Err() != nil {
+		return Snapshot{}, ErrSession
+	}
+	// Retire fader and preset requests that still use the pre-BLACK session
+	// ID. The encrypted wire session and its packet counter carry on.
+	c.id++
+	var readCurrent bool
+	for _, keep := range preserve {
+		readCurrent = readCurrent || keep
+	}
+	return c.changeLevelsLocked(ctx, c.id, readCurrent, func(universe *[Channels]byte) {
+		for i, keep := range preserve {
+			if !keep {
+				universe[i] = 0
+			}
+		}
+	})
+}
+
+func (c *Controller) changeLevelsLocked(ctx context.Context, id uint64, readCurrent bool, change func(*[Channels]byte)) (Snapshot, error) {
 	if c.session == nil || id != c.id || ctx.Err() != nil || c.ctx.Err() != nil {
 		return Snapshot{}, ErrSession
 	}

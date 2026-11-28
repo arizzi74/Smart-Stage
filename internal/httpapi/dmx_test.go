@@ -21,6 +21,11 @@ type testDMXFixture struct {
 }
 
 func (f *testDMXFixture) Snapshot() dmxino.Snapshot { return f.state }
+func (f *testDMXFixture) Black(context.Context) (dmxino.Snapshot, error) {
+	f.state.Session++
+	f.state.Levels = new([512]byte)
+	return f.state, nil
+}
 func (f *testDMXFixture) Settings() dmxino.Settings {
 	settings := f.Mixer.Settings()
 	settings.Connection = f.connection
@@ -113,7 +118,20 @@ func TestDMXFixtureAdminRoutes(t *testing.T) {
 	if res := request(api, "PUT", "/api/dmx/channel", `{"session":7,"channel":512,"level":0}`, admin, origin); res.Code != 200 || fixture.state.Levels[511] != 0 {
 		t.Fatal("Admin could not set channel 512 to zero")
 	}
-	if res := request(api, "POST", "/api/dmx/disconnect", `{"session":7}`, admin, origin); res.Code != 200 || fixture.state.Session != 0 {
+	for range cap(api.ordinary) {
+		api.ordinary <- struct{}{}
+	}
+	black := request(api, "POST", "/api/dmx/black", "{}", admin, origin)
+	for range cap(api.ordinary) {
+		<-api.ordinary
+	}
+	if black.Code != http.StatusOK || fixture.state.Session != 8 {
+		t.Fatal("BLACK must work in local Admin even while the ordinary request queue is full")
+	}
+	if res := request(command, "POST", "/api/dmx/black", "{}", remote, origin); res.Code != http.StatusForbidden || fixture.state.Session != 8 {
+		t.Fatal("a remote session was allowed to trigger BLACK")
+	}
+	if res := request(api, "POST", "/api/dmx/disconnect", `{"session":8}`, admin, origin); res.Code != 200 || fixture.state.Session != 0 {
 		t.Fatal("Admin could not disconnect the controller")
 	}
 }

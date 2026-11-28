@@ -239,6 +239,9 @@ func main() {
 		adminAPI.SetQuit(cancel)
 		adminAPI.SetChooseFiles(platform.DesktopChooseFiles, platform.DesktopCanChooseFiles)
 		playlistFiles := playlistfile.New(service, platform.DesktopChoosePlaylist, platform.DesktopCanChoosePlaylists)
+		if fixture != nil && runtime.GOOS == "darwin" {
+			playlistFiles.SetDMX(fixture, platform.DesktopChooseDMX)
+		}
 		defer playlistFiles.Close()
 		adminAPI.SetPlaylistFiles(playlistFiles)
 		updateReady := make(chan *update.Prepared, 1)

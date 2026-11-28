@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"smartstage/internal/app"
+	"smartstage/internal/dmxino"
 	"smartstage/internal/model"
 	"smartstage/internal/platform"
 )
@@ -31,19 +32,30 @@ type Status struct {
 }
 
 type Controller struct {
-	mu        sync.Mutex
-	workers   sync.WaitGroup
-	app       service
-	choose    func(uint64, bool) bool
-	available func() bool
-	closed    bool
-	status    Status
-	revision  uint64
-	snapshot  []byte
+	mu         sync.Mutex
+	workers    sync.WaitGroup
+	app        service
+	choose     func(uint64, bool) bool
+	available  func() bool
+	closed     bool
+	status     Status
+	revision   uint64
+	snapshot   []byte
+	dmx        *dmxino.Mixer
+	chooseDMX  func(uint64, bool) bool
+	pendingDMX bool
 }
 
 func New(app service, choose func(uint64, bool) bool, available func() bool) *Controller {
 	return &Controller{app: app, choose: choose, available: available, status: Status{Phase: "idle"}}
+}
+
+func (c *Controller) SetDMX(mixer *dmxino.Mixer, choose func(uint64, bool) bool) {
+	c.dmx, c.chooseDMX = mixer, choose
+}
+
+func (c *Controller) DMXAvailable() bool {
+	return c.dmx != nil && c.chooseDMX != nil && c.Available()
 }
 
 func (c *Controller) Available() bool {
@@ -57,6 +69,14 @@ func (c *Controller) Status() Status {
 }
 
 func (c *Controller) Start(operation string, revision uint64) (Status, error) {
+	return c.start(operation, revision, false)
+}
+
+func (c *Controller) StartDMX(operation string, revision uint64) (Status, error) {
+	return c.start(operation, revision, true)
+}
+
+func (c *Controller) start(operation string, revision uint64, dmx bool) (Status, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -68,21 +88,39 @@ func (c *Controller) Start(operation string, revision uint64) (Status, error) {
 	if !c.Available() {
 		return Status{}, &app.Error{Code: "unavailable", Message: "Native playlist file selection is unavailable"}
 	}
+	if dmx && !c.DMXAvailable() {
+		return Status{}, &app.Error{Code: "unavailable", Message: "Native DMX file selection is unavailable"}
+	}
 	if c.status.Phase == "choosing" || c.status.Phase == "saving" || c.status.Phase == "loading" {
-		return Status{}, &app.Error{Code: "busy", Message: "Finish the open playlist file dialog first"}
+		return Status{}, &app.Error{Code: "busy", Message: "Finish the open file dialog first"}
 	}
 	state := c.app.Snapshot(true)
 	if state.UpdatePending {
 		return Status{}, &app.Error{Code: "updating", Message: "Wait for the application update before editing the show"}
 	}
-	if revision == 0 || state.PlaylistRevision != revision {
+	if !dmx && (revision == 0 || state.PlaylistRevision != revision) {
 		return Status{}, &app.Error{Code: "revision_conflict", Message: "The playlist changed in another tab; reload it before editing"}
 	}
-	if operation == "load" && ((state.State != "stopped" && state.State != "error") || state.StageEnabled) {
+	if !dmx && operation == "load" && ((state.State != "stopped" && state.State != "error") || state.StageEnabled) {
 		return Status{}, &app.Error{Code: "must_stop", Message: "Stop playback and disable stage output before loading a playlist"}
 	}
 	var data []byte
-	if operation == "save" {
+	if dmx {
+		if revision == 0 || c.dmx.Settings().Revision != revision {
+			return Status{}, dmxino.ErrConflict
+		}
+		if operation == "save" {
+			document, err := c.dmx.ExportConfiguration(revision)
+			if err != nil {
+				return Status{}, err
+			}
+			data, err = json.Marshal(document)
+			if err != nil || len(data)+1 > dmxino.SettingsLimit {
+				return Status{}, dmxino.ErrConfigurationFile
+			}
+			data = append(data, '\n')
+		}
+	} else if operation == "save" {
 		document, err := c.app.ExportPlaylist()
 		if err != nil {
 			return Status{}, err
@@ -100,10 +138,15 @@ func (c *Controller) Start(operation string, revision uint64) (Status, error) {
 		}
 	}
 	next := Status{ID: c.status.ID + 1, Operation: operation, Phase: "choosing"}
-	if !c.choose(next.ID, operation == "save") {
+	choose := c.choose
+	if dmx {
+		choose = c.chooseDMX
+	}
+	if !choose(next.ID, operation == "save") {
 		return Status{}, &app.Error{Code: "busy", Message: "Native file selection is not ready; try again"}
 	}
 	c.status, c.revision, c.snapshot = next, revision, data
+	c.pendingDMX = dmx
 	return next, nil
 }
 
@@ -124,7 +167,7 @@ func (c *Controller) Complete(result platform.DesktopPlaylistResult) {
 		c.mu.Unlock()
 		return
 	}
-	operation, revision, data := c.status.Operation, c.revision, c.snapshot
+	operation, revision, data, dmx := c.status.Operation, c.revision, c.snapshot, c.pendingDMX
 	c.snapshot = nil
 	c.status.Filename = filepath.Base(result.Path)
 	c.status.Phase = "loading"
@@ -138,6 +181,8 @@ func (c *Controller) Complete(result platform.DesktopPlaylistResult) {
 		var err error
 		if operation == "save" {
 			err = saveFile(result.Path, data)
+		} else if dmx {
+			err = c.importDMX(result.Path, revision)
 		} else {
 			var document app.PlaylistFile
 			document, err = readFile(result.Path)
@@ -158,6 +203,20 @@ func (c *Controller) Complete(result platform.DesktopPlaylistResult) {
 	}()
 }
 
+func (c *Controller) importDMX(path string, revision uint64) error {
+	f, err := openJSON(path, dmxino.SettingsLimit)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	document, err := dmxino.DecodeConfiguration(f)
+	if err != nil {
+		return err
+	}
+	_, err = c.dmx.ImportConfiguration(revision, document)
+	return err
+}
+
 func (c *Controller) Close() {
 	c.mu.Lock()
 	c.closed = true
@@ -174,26 +233,35 @@ func validPath(path string) error {
 }
 
 func readFile(path string) (app.PlaylistFile, error) {
-	if err := validPath(path); err != nil {
-		return app.PlaylistFile{}, err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return app.PlaylistFile{}, err
-	}
-	if !info.Mode().IsRegular() || info.Size() > app.MaxPlaylistFileBytes {
-		return app.PlaylistFile{}, errors.New("Choose a regular playlist file no larger than 4 MiB")
-	}
-	f, err := os.Open(path)
+	f, err := openJSON(path, app.MaxPlaylistFileBytes)
 	if err != nil {
 		return app.PlaylistFile{}, err
 	}
 	defer f.Close()
+	return app.DecodePlaylist(f)
+}
+
+func openJSON(path string, maxBytes int64) (*os.File, error) {
+	if err := validPath(path); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxBytes {
+		return nil, errors.New("Choose a regular JSON file within the size limit")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
 	opened, err := f.Stat()
 	if err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
-		return app.PlaylistFile{}, errors.New("The selected playlist file changed; choose it again")
+		f.Close()
+		return nil, errors.New("The selected file changed; choose it again")
 	}
-	return app.DecodePlaylist(f)
+	return f, nil
 }
 
 func saveFile(path string, data []byte) error {

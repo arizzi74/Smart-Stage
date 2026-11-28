@@ -75,6 +75,8 @@ static NSDictionary<NSString *, NSString *> *desktopTranslations(void) {
             @"The selected file does not have an absolute filesystem path.": @"Il file selezionato non ha un percorso assoluto.",
             @"Save playlist": @"Salva playlist",
             @"Load playlist": @"Carica playlist",
+            @"Export DMX configuration": @"Esporta configurazione DMX",
+            @"Import DMX configuration": @"Importa configurazione DMX",
             @"Playlist files contain references to media in their original folders.": @"I file playlist contengono riferimenti ai file multimediali nelle cartelle originali.",
             @"Close the other file dialog before opening a playlist dialog.": @"Chiudi l’altra finestra di selezione file prima di aprire una playlist.",
             @"The playlist dialog could not be opened.": @"Impossibile aprire la finestra della playlist.",
@@ -306,6 +308,7 @@ static BOOL sameAdminPage(NSURL *url, NSURL *expected) {
 @property(nonatomic, strong) NSOpenPanel *filePanel;
 @property(nonatomic, strong) NSSavePanel *playlistPanel;
 @property(nonatomic) BOOL playlistSaving;
+@property(nonatomic) BOOL dmxFilePanel;
 @property(nonatomic, strong) SSAdminWindow *adminWindow;
 @property(nonatomic, strong) SSAdminWebView *adminWebView;
 @property(nonatomic, strong) NSView *adminErrorView;
@@ -320,7 +323,7 @@ static BOOL sameAdminPage(NSURL *url, NSURL *expected) {
 - (void)viewLog:(id)sender;
 - (void)quit:(id)sender;
 - (void)chooseMedia:(id)sender;
-- (void)choosePlaylist:(uint64_t)identifier save:(BOOL)save;
+- (void)choosePlaylist:(uint64_t)identifier save:(BOOL)save dmx:(BOOL)dmx;
 @end
 static SSApplicationDelegate *applicationDelegate;
 
@@ -541,7 +544,7 @@ static void finishDesktopPlaylist(uint64_t identifier, NSString *path, BOOL canc
         if (!queueDesktopFiles(panel.URLs, &failure)) desktopFileAlert(failure);
     }];
 }
-- (void)choosePlaylist:(uint64_t)identifier save:(BOOL)save {
+- (void)choosePlaylist:(uint64_t)identifier save:(BOOL)save dmx:(BOOL)dmx {
     if (atomic_load(&desktopPlaylistRequest) != identifier) return;
     if (self.quitStarted || atomic_load(&shuttingDown)) {
         finishDesktopPlaylist(identifier, nil, YES, nil); return;
@@ -553,7 +556,7 @@ static void finishDesktopPlaylist(uint64_t identifier, NSString *path, BOOL canc
         NSSavePanel *panel;
         if (save) {
             panel = [NSSavePanel savePanel];
-            panel.nameFieldStringValue = @"Playlist.smartstage.json";
+            panel.nameFieldStringValue = dmx ? @"Configuration.smartstage-dmx.json" : @"Playlist.smartstage.json";
             panel.canCreateDirectories = YES;
         } else {
             NSOpenPanel *open = [NSOpenPanel openPanel];
@@ -565,9 +568,10 @@ static void finishDesktopPlaylist(uint64_t identifier, NSString *path, BOOL canc
         }
         self.playlistPanel = panel;
         self.playlistSaving = save;
-        panel.title = desktopText(save ? @"Save playlist" : @"Load playlist");
+        self.dmxFilePanel = dmx;
+        panel.title = desktopText(dmx ? (save ? @"Export DMX configuration" : @"Import DMX configuration") : (save ? @"Save playlist" : @"Load playlist"));
         panel.prompt = panel.title;
-        panel.message = desktopText(@"Playlist files contain references to media in their original folders.");
+        panel.message = dmx ? @"" : desktopText(@"Playlist files contain references to media in their original folders.");
         panel.allowedContentTypes = @[UTTypeJSON];
         panel.allowsOtherFileTypes = NO;
         [NSApp activateIgnoringOtherApps:YES];
@@ -647,9 +651,11 @@ void ss_desktop_language(const char *language) {
             applicationDelegate.filePanel.title = desktopText(@"Choose media for Smart Stage");
             applicationDelegate.filePanel.prompt = desktopText(@"Add to Show");
             applicationDelegate.filePanel.message = desktopText(@"Files stay in their original folders. Adding files does not start playback.");
-            applicationDelegate.playlistPanel.title = desktopText(applicationDelegate.playlistSaving ? @"Save playlist" : @"Load playlist");
+            BOOL saving = applicationDelegate.playlistSaving;
+            BOOL dmx = applicationDelegate.dmxFilePanel;
+            applicationDelegate.playlistPanel.title = desktopText(dmx ? (saving ? @"Export DMX configuration" : @"Import DMX configuration") : (saving ? @"Save playlist" : @"Load playlist"));
             applicationDelegate.playlistPanel.prompt = applicationDelegate.playlistPanel.title;
-            applicationDelegate.playlistPanel.message = desktopText(@"Playlist files contain references to media in their original folders.");
+            applicationDelegate.playlistPanel.message = dmx ? @"" : desktopText(@"Playlist files contain references to media in their original folders.");
             for (SSFileAlert *controller in desktopAlerts) {
                 controller.alert.messageText = desktopText(@"Files could not be added");
                 controller.alert.informativeText = desktopRelocalize(controller.alert.informativeText);
@@ -2102,7 +2108,7 @@ int ss_desktop_choose_files(void) {
 int ss_desktop_can_choose_playlists(void) {
     return ss_desktop_can_choose_files();
 }
-int ss_desktop_choose_playlist(uint64_t identifier, int save) {
+static int chooseDesktopJSON(uint64_t identifier, BOOL save, BOOL dmx) {
     if (!identifier || !ss_desktop_can_choose_playlists()) return 0;
     uint64_t expected = 0;
     if (!atomic_compare_exchange_strong(&desktopPlaylistRequest, &expected, identifier)) return 0;
@@ -2110,9 +2116,15 @@ int ss_desktop_choose_playlist(uint64_t identifier, int save) {
         if (!applicationDelegate || applicationDelegate.quitStarted || atomic_load(&shuttingDown)) {
             finishDesktopPlaylist(identifier, nil, YES, nil); return;
         }
-        [applicationDelegate choosePlaylist:identifier save:save != 0];
+        [applicationDelegate choosePlaylist:identifier save:save dmx:dmx];
     });
     return 1;
+}
+int ss_desktop_choose_playlist(uint64_t identifier, int save) {
+    return chooseDesktopJSON(identifier, save != 0, NO);
+}
+int ss_desktop_choose_dmx(uint64_t identifier, int save) {
+    return chooseDesktopJSON(identifier, save != 0, YES);
 }
 char *ss_desktop_take_playlist_result(void) {
     @autoreleasepool {

@@ -317,3 +317,25 @@
 .dmx-fade-tools .row { flex-wrap: wrap; }
 .dmx-preset-options { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .dmx-preset-options label, .dmx-preset-options p { margin: 0; }
+
+.black {
+  background: #000;
+  border-color: #626b71;
+  color: #fff;
+  font-weight: 850;
+  letter-spacing: .04em;
+}
+.black:hover:not(:disabled) { background: #161616; border-color: #a3b0b7; }
+.transport-actions > .black { min-width: 86px; font-size: 1.02rem; align-self: stretch; }
+.admin-page .transport-actions { flex-direction: row; align-items: stretch; }
+.dmx-header-actions { display: flex; align-items: center; gap: 8px; }
+.dmx-file-actions { gap: 8px; flex-wrap: wrap; margin: 8px 0 16px; }
+#dmx-global-presets { margin-bottom: 14px; }
+@media (max-width: 660px) {
+  .admin-page .transport-actions > .stop { min-width: 116px; }
+  .transport-actions > .black { min-width: 66px; padding-inline: 8px; font-size: .9rem; }
+}
+@media (max-width: 420px) {
+  .admin-page .transport-actions > .stop { min-width: 80px; padding-inline: 6px; font-size: 1.2rem; }
+  .admin-page .transport-actions > .stop span { max-width: 95px; }
+}

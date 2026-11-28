@@ -40,6 +40,7 @@ let adminCapabilities = {}, chooseFilesBusy = false;
 let playlistFileBusy = false, playlistFileRevision = 0;
 let playlistSorter = null, playlistSorterPromise = null, playlistSortOpening = false;
 let dmxFixture = null, dmxFixtureOpening = false;
+let dmxBlackBusy = false;
 let remoteLinks = [], selectedRemoteURL = '', remoteRefresh = false;
 let gateway = null, gatewayDirty = false, gatewayFieldsDirty = false, gatewayBusy = false, gatewayRefresh = false, gatewaySequence = 0;
 let updateStatus = null, updateBusy = false, updatePreparing = false, updatePollAt = 0;
@@ -1468,6 +1469,8 @@ function renderEditAvailability() {
   const canUseDMX = dmxFixtureAvailable();
   $('open-dmx-fixture').hidden = adminCapabilities.dmxFixture !== true;
   $('open-dmx-fixture').disabled = !canUseDMX || dmxFixtureOpening;
+  $('black').hidden = adminCapabilities.dmxFixture !== true;
+  $('black').disabled = !dmxBlackAvailable() || dmxBlackBusy;
   dmxFixture?.setAvailable(canUseDMX);
   $('choose-files').hidden = adminCapabilities.chooseFiles !== true;
   $('choose-files').disabled = !online || role !== 'admin' || chooseFilesBusy || quitBusy || appClosed || updatePending() || playlistBusy || playlistFileBusy;
@@ -1881,6 +1884,30 @@ function dmxFixtureAvailable() {
   return adminPage && adminCapabilities.dmxFixture === true && online && role === 'admin' &&
     !quitBusy && !appClosed && !reloadingAdmin && !updatePending();
 }
+function dmxBlackAvailable() {
+  return adminPage && adminCapabilities.dmxFixture === true && online && role === 'admin' &&
+    !quitBusy && !appClosed && !reloadingAdmin;
+}
+async function blackDMX() {
+  if (!dmxBlackAvailable() || dmxBlackBusy) return;
+  dmxBlackBusy = true;
+  dmxFixture?.beginBlack();
+  renderEditAvailability();
+  let snapshot, error;
+  try {
+    snapshot = await api('POST', '/api/dmx/black', {});
+    notify(() => t('DMX blackout applied.'));
+  } catch (cause) {
+    error = cause;
+    notify(() => errorText(cause), true);
+  } finally {
+    dmxBlackBusy = false;
+    dmxFixture?.endBlack(snapshot, error);
+    renderEditAvailability();
+  }
+}
+$('black').addEventListener('click', blackDMX);
+$('dmx-black').addEventListener('click', blackDMX);
 $('open-dmx-fixture').addEventListener('click', async () => {
   if (!dmxFixtureAvailable() || dmxFixtureOpening) return;
   dmxFixtureOpening = true;
@@ -1888,7 +1915,7 @@ $('open-dmx-fixture').addEventListener('click', async () => {
   try {
     if (!dmxFixture) {
       const {createDMXFixture} = await import('./dmx-fixture.js');
-      dmxFixture = createDMXFixture({api, t, localizedText, errorText});
+      dmxFixture = createDMXFixture({api, t, localizedText, errorText, nativeFiles: () => adminCapabilities.dmxFiles === true});
     }
     const available = dmxFixtureAvailable();
     dmxFixture.setAvailable(available);

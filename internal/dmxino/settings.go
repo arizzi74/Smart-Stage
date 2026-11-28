@@ -22,13 +22,14 @@ const (
 )
 
 var (
-	ErrSettings     = errors.New("Invalid DMX configuration. Check names, channels and preset levels.")
-	ErrSave         = errors.New("Could not save the local DMX configuration.")
-	ErrConflict     = errors.New("The DMX configuration changed. Reopen DMX Fixture and try again.")
-	ErrPreset       = errors.New("That DMX preset is no longer available.")
-	ErrMaster       = errors.New("Mark a fader in this fixture as Master before fading.")
-	ErrFadeDuration = errors.New("Choose a DMX fade duration from 0.1 to 10 seconds.")
-	ErrFadeBusy     = errors.New("A DMX level change is already in progress.")
+	ErrSettings         = errors.New("Invalid DMX configuration. Check names, channels and preset levels.")
+	ErrSave             = errors.New("Could not save the local DMX configuration.")
+	ErrConflict         = errors.New("The DMX configuration changed. Reopen DMX Fixture and try again.")
+	ErrPreset           = errors.New("That DMX preset is no longer available.")
+	ErrMaster           = errors.New("Mark a fader in this fixture as Master before fading.")
+	ErrFadeDuration     = errors.New("Choose a DMX fade duration from 0.1 to 10 seconds.")
+	ErrFadeBusy         = errors.New("A DMX level change is already in progress.")
+	ErrBlackInterrupted = errors.New("BLACK interrupted the DMX level change.")
 )
 
 type Connection struct {
@@ -42,8 +43,28 @@ type Layout struct {
 }
 
 type Profile struct {
-	Name     string    `json:"name"`
-	Fixtures []Fixture `json:"fixtures"`
+	Name          string         `json:"name"`
+	Fixtures      []Fixture      `json:"fixtures"`
+	GlobalPresets []GlobalPreset `json:"globalPresets,omitempty"`
+}
+
+type GlobalPreset struct {
+	Name   string         `json:"name"`
+	Levels []ChannelLevel `json:"levels"`
+}
+
+type ChannelLevel struct {
+	Channel int `json:"channel"`
+	Level   int `json:"level"`
+}
+
+func (l Layout) activeProfile() Profile {
+	for _, profile := range l.Profiles {
+		if profile.Name == l.Active {
+			return profile
+		}
+	}
+	return Profile{}
 }
 
 type Fixture struct {
@@ -103,6 +124,9 @@ func validateLayout(layout Layout) error {
 		if !uniqueName(profile.Name, names) || profile.Fixtures == nil || len(profile.Fixtures) > maxFixtures {
 			return ErrSettings
 		}
+		if !validGlobalPresets(profile.GlobalPresets) {
+			return ErrSettings
+		}
 		active = active || profile.Name == layout.Active
 		hasDefault = hasDefault || profile.Name == DefaultProfile
 		fixtureNames := map[string]bool{}
@@ -134,6 +158,26 @@ func validateLayout(layout Layout) error {
 		return ErrSettings
 	}
 	return nil
+}
+
+func validGlobalPresets(presets []GlobalPreset) bool {
+	if len(presets) > maxPresets {
+		return false
+	}
+	names := map[string]bool{}
+	for _, preset := range presets {
+		if !uniqueName(preset.Name, names) || len(preset.Levels) == 0 || len(preset.Levels) > Channels {
+			return false
+		}
+		var seen [Channels]bool
+		for _, setting := range preset.Levels {
+			if setting.Channel < 1 || setting.Channel > Channels || setting.Level < 0 || setting.Level > 255 || seen[setting.Channel-1] {
+				return false
+			}
+			seen[setting.Channel-1] = true
+		}
+	}
+	return true
 }
 
 func loadSettings(path string) (Settings, error) {

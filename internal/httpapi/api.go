@@ -364,7 +364,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// STOP and Quit bypass bounded ordinary-operation slots.
-	if path != "/api/stop" && path != "/api/emergency-stop" && path != "/api/quit" && path != "/api/events" && path != "/api/ws" && path != "/api/state" {
+	if path != "/api/stop" && path != "/api/emergency-stop" && path != "/api/dmx/black" && path != "/api/quit" && path != "/api/events" && path != "/api/ws" && path != "/api/state" {
 		select {
 		case a.ordinary <- struct{}{}:
 			defer func() { <-a.ordinary }()
@@ -380,7 +380,9 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/gateway", "PUT /api/gateway", "POST /api/gateway/reconnect":
 		a.gatewayRequest(w, r)
 	case "GET /api/dmx", "POST /api/dmx/connect", "PUT /api/dmx/channel", "POST /api/dmx/disconnect",
-		"GET /api/dmx/settings", "PUT /api/dmx/settings", "POST /api/dmx/recall", "POST /api/dmx/fade":
+		"GET /api/dmx/settings", "PUT /api/dmx/settings", "POST /api/dmx/recall", "POST /api/dmx/fade",
+		"POST /api/dmx/black", "POST /api/dmx/global-save", "POST /api/dmx/global-recall",
+		"GET /api/dmx/export", "POST /api/dmx/import", "GET /api/dmx/file", "POST /api/dmx/file":
 		a.dmxRequest(w, r)
 	case "POST /api/quit", "POST /api/admin-presence", "POST /api/choose-files":
 		a.lifecycleRequest(w, r)

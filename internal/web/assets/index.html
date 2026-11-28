@@ -14,7 +14,7 @@
     <div id="master-volume-control" class="master-volume-control" hidden><label for="master-volume"><svg class="speaker-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4 6 8H2v8h4l5 4V4Z"/><path d="M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14"/></svg><span class="sr-only" data-i18n="Master volume">Master volume</span></label><input id="master-volume" type="range" min="0" max="100" step="1" value="75" disabled><output id="master-volume-value" for="master-volume">75%</output></div>
     <div class="identity"><span class="mark" aria-hidden="true">S<span>•</span></span><div><strong>Smart Stage</strong><div id="connection" role="status" data-i18n="Connecting…">Connecting…</div><label class="language-control"><span data-i18n="Language">Language</span><select id="language-mode"><option value="system" data-i18n="System">System</option><option value="en" data-i18n="English">English</option><option value="it" data-i18n="Italiano">Italiano</option></select></label></div></div>
     <div class="now"><span id="play-state" data-i18n="Stopped">Stopped</span><strong id="current-cue" data-i18n="Ready when you are">Ready when you are</strong><span id="time">0:00</span></div>
-    <div class="transport-actions"><div id="transport-tools" class="transport-tools" hidden><button id="remote-stage" class="quiet" type="button" aria-pressed="false" disabled data-i18n="Stage off">Stage off</button><button id="logout" class="quiet" type="button" hidden data-i18n="Disconnect">Disconnect</button><div class="awake-control"><button id="keep-awake" class="quiet" type="button" aria-pressed="false" disabled data-i18n="Keep awake">Keep awake</button><span id="keep-awake-status" role="status" aria-live="polite" data-i18n="Checking…">Checking…</span></div></div><button id="stop" class="stop" type="button">STOP<span data-i18n="Return to background">Return to background</span></button></div>
+    <div class="transport-actions"><div id="transport-tools" class="transport-tools" hidden><button id="remote-stage" class="quiet" type="button" aria-pressed="false" disabled data-i18n="Stage off">Stage off</button><button id="logout" class="quiet" type="button" hidden data-i18n="Disconnect">Disconnect</button><div class="awake-control"><button id="keep-awake" class="quiet" type="button" aria-pressed="false" disabled data-i18n="Keep awake">Keep awake</button><span id="keep-awake-status" role="status" aria-live="polite" data-i18n="Checking…">Checking…</span></div></div><button id="black" class="black" type="button" hidden disabled aria-label="BLACK: DMX blackout" data-i18n-attrs='{ "aria-label": "BLACK: DMX blackout" }'>BLACK</button><button id="stop" class="stop" type="button">STOP<span data-i18n="Return to background">Return to background</span></button></div>
     <div id="update-banner" class="update-banner" role="status" aria-live="polite" aria-atomic="true" hidden><strong id="update-banner-title"></strong><span id="update-banner-detail"></span><a href="#updates-section" data-i18n="Update details">Update details</a></div>
     <nav id="remote-section-tabs" class="remote-section-tabs" role="tablist" aria-label="Playlist sections" data-i18n-attrs="{&quot;aria-label&quot;:&quot;Playlist sections&quot;}" hidden></nav>
   </header>
@@ -45,7 +45,10 @@
   <dialog id="dmx-fixture" aria-labelledby="dmx-fixture-heading">
     <div class="dmx-dialog-heading">
       <h2 id="dmx-fixture-heading" data-i18n="DMX Fixture">DMX Fixture</h2>
-      <button id="dmx-close" class="quiet" type="button" data-i18n="Close">Close</button>
+      <div class="dmx-header-actions">
+        <button id="dmx-black" class="black" type="button" disabled aria-label="BLACK: DMX blackout" data-i18n-attrs='{ "aria-label": "BLACK: DMX blackout" }'>BLACK</button>
+        <button id="dmx-close" class="quiet" type="button" autofocus data-i18n="Close">Close</button>
+      </div>
     </div>
     <p id="dmx-status" class="hint" role="status" aria-live="polite"></p>
     <p id="dmx-error" class="error" role="alert" hidden></p>
@@ -71,6 +74,25 @@
         <input id="dmx-new-profile" type="text" maxlength="64" autocomplete="off" required placeholder="New configuration name" data-i18n-attrs='{ "placeholder": "New configuration name" }'>
         <button type="submit" class="quiet" data-i18n="Save configuration as">Save configuration as</button>
       </form>
+      <div class="row dmx-file-actions">
+        <button id="dmx-export" class="quiet" type="button" data-i18n="Export DMX configuration">Export DMX configuration</button>
+        <button id="dmx-import" class="quiet" type="button" data-i18n="Import DMX configuration">Import DMX configuration</button>
+        <input id="dmx-file-input" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p id="dmx-file-message" class="hint" role="status" hidden></p>
+      <details id="dmx-global-presets">
+        <summary data-i18n="Global DMX presets">Global DMX presets</summary>
+        <div class="dmx-inline-form">
+          <label for="dmx-global-preset" class="sr-only" data-i18n="Global DMX presets">Global DMX presets</label>
+          <select id="dmx-global-preset"></select>
+          <button id="dmx-global-recall" class="accent" type="button" data-i18n="Recall global preset">Recall global preset</button>
+        </div>
+        <form id="dmx-global-save" class="dmx-inline-form">
+          <label for="dmx-global-name" class="sr-only" data-i18n="Global preset name">Global preset name</label>
+          <input id="dmx-global-name" type="text" maxlength="64" autocomplete="off" required placeholder="Global preset name" data-i18n-attrs='{ "placeholder": "Global preset name" }'>
+          <button type="submit" data-i18n="Save all fixture levels">Save all fixture levels</button>
+        </form>
+      </details>
       <form id="dmx-add-form" class="dmx-inline-form">
         <label for="dmx-new-fixture" class="sr-only" data-i18n="New fixture name">New fixture name</label>
         <input id="dmx-new-fixture" type="text" maxlength="64" autocomplete="off" required placeholder="New fixture name" data-i18n-attrs='{ "placeholder": "New fixture name" }'>

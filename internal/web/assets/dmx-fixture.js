@@ -1,10 +1,11 @@
 const channelCount = 512;
 const faderCount = 8;
 
-export function createDMXFixture({api, t, localizedText, errorText}) {
+export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}) {
   const find = id => document.getElementById(id);
   const dialog = find('dmx-fixture');
   const close = find('dmx-close');
+  const black = find('dmx-black');
   const form = find('dmx-connect-form');
   const address = find('dmx-address');
   const code = find('dmx-code');
@@ -21,6 +22,11 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   const fadeIn = find('dmx-fade-in');
   const fadeOut = find('dmx-fade-out');
   const fadeSeconds = find('dmx-fade-seconds');
+  const globalPreset = find('dmx-global-preset');
+  const globalName = find('dmx-global-name');
+  const globalRecall = find('dmx-global-recall');
+  const fileInput = find('dmx-file-input');
+  const fileMessage = find('dmx-file-message');
   const edit = find('dmx-edit');
   const fixtureName = find('dmx-fixture-name');
   const status = find('dmx-status');
@@ -30,6 +36,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   let selected = '';
   let available = true;
   let opening = false, polling = false, action = '', sending = false;
+  let blackPending = false;
   let timer, poll;
   let activeProfile, activeFixture;
 
@@ -98,7 +105,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   function canWrite() {
-    return available && dialog.open && state.session && !action;
+    return available && dialog.open && state.session && !action && !blackPending;
   }
 
   function clearWrites() {
@@ -108,6 +115,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   function useSnapshot(snapshot) {
+    if (snapshot.session && state.session && snapshot.session < state.session) return;
     if (snapshot.session !== state.session) clearWrites();
     state = snapshot;
   }
@@ -123,12 +131,17 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   function renderLayout(chosenPreset = '') {
+    const previousGlobalPreset = globalPreset.value;
     activeProfile = layout?.profiles.find(item => item.name === layout.active);
     const fixtures = activeProfile?.fixtures ?? [];
     activeFixture = fixtures.find(item => item.name === selected) ?? fixtures[0];
     selected = activeFixture?.name ?? '';
     profile.replaceChildren(...(layout?.profiles ?? []).map(item => new Option(item.name, item.name)));
     if (layout) profile.value = layout.active;
+    globalPreset.replaceChildren(...(activeProfile?.globalPresets ?? []).map(item => new Option(item.name, item.name)));
+    if ((activeProfile?.globalPresets ?? []).some(item => item.name === previousGlobalPreset)) {
+      globalPreset.value = previousGlobalPreset;
+    }
     fixtureList.replaceChildren(...fixtures.map(item => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -170,7 +183,8 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
 
   function renderAvailability() {
     const connected = Boolean(state.session);
-    const disabled = !available || opening || Boolean(action);
+    const disabled = !available || opening || Boolean(action) || blackPending;
+    black.disabled = !available || !connected || blackPending;
     form.hidden = connected || opening;
     find('dmx-layout').hidden = !layout || opening;
     address.disabled = code.disabled = connect.disabled = disabled;
@@ -181,6 +195,10 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     disconnect.hidden = !connected;
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
+    globalPreset.disabled = disabled || !activeProfile?.globalPresets?.length;
+    globalRecall.disabled = !live || !globalPreset.value;
+    globalName.disabled = !live || !activeProfile?.fixtures.length;
+    find('dmx-global-save').querySelector('button').disabled = globalName.disabled;
     preset.disabled = disabled || !activeFixture?.presets.length;
     recall.disabled = !live || !preset.value;
     const canFade = activeFixture?.masters?.some((master, i) => master && activeFixture.start + i <= channelCount);
@@ -198,6 +216,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   function render() {
     let message;
     if (!available) message = t('Smart Stage Admin is unavailable.');
+    else if (blackPending) message = t('Applying DMX blackout…');
     else if (action === 'connect') message = t('Testing DMXino connection…');
     else if (action === 'disconnect') message = t('Disconnecting DMXino…');
     else if (action === 'recall') message = t('Recalling DMX preset…');
@@ -229,14 +248,14 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   async function refresh() {
-    if (!dialog.open || !available || opening || polling || action || sending || pending.size) return;
+    if (!dialog.open || !available || opening || polling || action || sending || pending.size || blackPending) return;
     polling = true;
     const previous = state;
     try {
       const snapshot = await api('GET', '/api/dmx');
-      if (!action && !sending && state === previous) useSnapshot(snapshot);
+      if (!action && !sending && !blackPending && state === previous) useSnapshot(snapshot);
     } catch (cause) {
-      if (!action) showError(cause);
+      if (!action && !blackPending) showError(cause);
     } finally {
       polling = false;
       render();
@@ -265,10 +284,10 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
         state.levels[channel - 1] = level;
         if (pending.get(channel) === level) pending.delete(channel);
       }
-      showError();
+      if (!blackPending) showError();
     } catch (cause) {
       clearWrites();
-      showError(cause);
+      if (!blackPending) showError(cause);
       failed = true;
     } finally {
       sending = false;
@@ -279,7 +298,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
   }
 
   async function perform(kind, work) {
-    if (!available || !dialog.open || action || opening) return false;
+    if (!available || !dialog.open || action || opening || blackPending) return false;
     action = kind;
     showError();
     render();
@@ -287,7 +306,7 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
       await work();
       return true;
     } catch (cause) {
-      showError(cause);
+      if (!blackPending && cause.code !== 'dmx_black_interrupted') showError(cause);
       return false;
     } finally {
       action = '';
@@ -342,9 +361,94 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     const field = find('dmx-new-profile');
     const name = field.value.trim();
     if (await editLayout((next, current) => {
-      next.profiles.push({name, fixtures: current.fixtures});
+      next.profiles.push({...current, name});
       next.active = name;
     })) field.value = '';
+  });
+  find('dmx-global-save').addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!canWrite() || sending || pending.size) return;
+    const name = globalName.value.trim();
+    const body = {session: state.session, revision, preset: name};
+    if (await perform('save', async () => {
+      useSettings(await api('POST', '/api/dmx/global-save', body), false);
+      const saved = activeProfile.globalPresets.find(item => item.name.toLowerCase() === name.toLowerCase());
+      if (saved) globalPreset.value = saved.name;
+    })) globalName.value = '';
+  });
+  globalPreset.addEventListener('change', renderAvailability);
+  globalRecall.addEventListener('click', async () => {
+    if (!canWrite() || sending || pending.size || !globalPreset.value) return;
+    const body = {session: state.session, revision, preset: globalPreset.value};
+    await perform('recall', async () => {
+      useSnapshot(await api('POST', '/api/dmx/global-recall', body));
+    });
+    void refresh();
+  });
+
+  function showFileMessage(key) {
+    fileMessage.hidden = !key;
+    localizedText(fileMessage, () => key ? t(key) : '');
+  }
+
+  async function openNativeFile(operation) {
+    let job = await api('POST', '/api/dmx/file', {operation, revision});
+    const id = job.id;
+    while (job.id === id && ['choosing', 'saving', 'loading'].includes(job.phase)) {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      if (!dialog.open) return;
+      job = await api('GET', '/api/dmx/file');
+    }
+    if (job.id === id && job.phase === 'cancelled') return;
+    if (job.id !== id || job.phase !== 'complete') {
+      throw new Error(job.message || 'The DMX file request could not be confirmed.');
+    }
+    if (operation === 'load') {
+      selected = '';
+      useSettings(await api('GET', '/api/dmx/settings'), false);
+    }
+    showFileMessage(operation === 'save' ? 'DMX configuration exported.' : 'DMX configuration imported.');
+  }
+
+  find('dmx-export').addEventListener('click', () => {
+    void perform('file', async () => {
+      showFileMessage('');
+      if (nativeFiles()) {
+        await openNativeFile('save');
+        return;
+      }
+      const documentFile = await api('GET', '/api/dmx/export');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(documentFile, null, 2) + '\n'], {type: 'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'Configuration.smartstage-dmx.json';
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      showFileMessage('DMX configuration download started.');
+    });
+  });
+  find('dmx-import').addEventListener('click', () => {
+    showFileMessage('');
+    if (nativeFiles()) {
+      void perform('file', () => openNativeFile('load'));
+      return;
+    }
+    fileInput.value = '';
+    fileInput.click();
+  });
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!file) return;
+    void perform('file', async () => {
+      if (file.size > 2 * 1024 * 1024) throw new Error('Choose a DMX configuration file no larger than 2 MiB.');
+      const document = JSON.parse(await file.text());
+      selected = '';
+      useSettings(await api('POST', '/api/dmx/import', {revision, document}), false);
+      showFileMessage('DMX configuration imported.');
+    });
   });
   find('dmx-add-form').addEventListener('submit', async event => {
     event.preventDefault();
@@ -409,10 +513,24 @@ export function createDMXFixture({api, t, localizedText, errorText}) {
     code.value = '';
     edit.open = false;
     showError();
+    showFileMessage('');
   });
   window.addEventListener('smartstage-languagechange', render);
 
   return {
+    beginBlack() {
+      blackPending = true;
+      clearWrites();
+      showError();
+      render();
+    },
+    endBlack(snapshot, error) {
+      blackPending = false;
+      if (snapshot) useSnapshot(snapshot);
+      if (dialog.open && error) showError(error);
+      render();
+      if (!snapshot) void refresh();
+    },
     async open() {
       if (dialog.open) return;
       opening = true;

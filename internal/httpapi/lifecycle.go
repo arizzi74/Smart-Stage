@@ -41,10 +41,12 @@ func (a *API) addCapabilities(reply map[string]any) {
 	playlistFiles := a.playlistFiles
 	dmxFixture := a.dmxFixture
 	a.mu.RUnlock()
+	dmxFileController, hasDMXFiles := playlistFiles.(dmxFiles)
 	reply["capabilities"] = map[string]bool{
 		"chooseFiles":   choose != nil && available != nil && available(),
 		"playlistFiles": playlistFiles != nil && playlistFiles.Available(),
 		"dmxFixture":    dmxFixture != nil,
+		"dmxFiles":      hasDMXFiles && dmxFileController.DMXAvailable(),
 	}
 	if language != nil {
 		reply["language"] = language.Snapshot()

@@ -66,6 +66,9 @@ int ss_desktop_can_choose_files(void);
 int ss_desktop_choose_files(void);
 int ss_desktop_can_choose_playlists(void);
 int ss_desktop_choose_playlist(uint64_t request_id, int save);
+#ifdef __APPLE__
+int ss_desktop_choose_dmx(uint64_t request_id, int save);
+#endif
 char *ss_desktop_take_playlist_result(void);
 int ss_desktop_activate_browser(void);
 int ss_desktop_has_admin_window(void);

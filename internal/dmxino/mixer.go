@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,9 +15,10 @@ import (
 // the protocol client. The DMX file lives alongside, but outside, the playlist.
 type Mixer struct {
 	*Controller
-	path   string
-	manual sync.Mutex
-	output sync.Mutex
+	path         string
+	manual       sync.Mutex
+	output       sync.Mutex
+	blackPending atomic.Bool
 
 	mu             sync.Mutex
 	settings       Settings
@@ -159,11 +161,22 @@ func (m *Mixer) SaveLayout(revision uint64, layout Layout) (Settings, error) {
 }
 
 func (m *Mixer) Write(ctx context.Context, session uint64, channel, level int) error {
-	if !m.output.TryLock() {
+	if !m.beginOutput() {
 		return ErrFadeBusy
 	}
 	defer m.output.Unlock()
 	return m.Controller.Write(ctx, session, channel, level)
+}
+
+func (m *Mixer) beginOutput() bool {
+	if m.blackPending.Load() || !m.output.TryLock() {
+		return false
+	}
+	if m.blackPending.Load() {
+		m.output.Unlock()
+		return false
+	}
+	return true
 }
 
 func (m *Mixer) targets(revision uint64, fixtureName, presetName string) (Fixture, *Preset, error) {
@@ -200,7 +213,7 @@ func (m *Mixer) Recall(ctx context.Context, session, revision uint64, fixtureNam
 	if preset == nil {
 		return Snapshot{}, ErrPreset
 	}
-	if !m.output.TryLock() {
+	if !m.beginOutput() {
 		return Snapshot{}, ErrFadeBusy
 	}
 	defer m.output.Unlock()
@@ -239,7 +252,7 @@ func (m *Mixer) Fade(ctx context.Context, session, revision uint64, fixtureName,
 	if !hasMaster {
 		return Snapshot{}, ErrMaster
 	}
-	if !m.output.TryLock() {
+	if !m.beginOutput() {
 		return Snapshot{}, ErrFadeBusy
 	}
 	defer m.output.Unlock()
@@ -298,6 +311,9 @@ func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Sna
 		case <-m.ctx.Done():
 			return Snapshot{}, ErrSession
 		case <-ticker.C:
+		}
+		if m.blackPending.Load() {
+			return Snapshot{}, ErrBlackInterrupted
 		}
 		progress := min(1, time.Since(started).Seconds()/duration.Seconds())
 		state, err = m.Controller.changeLevels(ctx, session, false, func(universe *[Channels]byte) {
