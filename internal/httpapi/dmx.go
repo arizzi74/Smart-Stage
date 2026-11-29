@@ -93,6 +93,30 @@ func (a *API) dmxRequest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, state)
+	case "/api/dmx/scene":
+		var body struct {
+			Operation string `json:"operation"`
+			Profile   string `json:"profile"`
+			Name      string `json:"name"`
+		}
+		if !decodeLimit(w, r, &body, 1024) {
+			return
+		}
+		switch body.Operation {
+		case "play":
+			if err := a.app.PlayDMXScene(body.Profile, body.Name); err != nil {
+				respondError(w, err)
+				return
+			}
+		case "stop":
+			if err := a.app.WaitForDMXSceneStop(r.Context()); err != nil {
+				return
+			}
+		default:
+			fail(w, http.StatusBadRequest, "invalid_operation", "Choose whether to play or stop the DMX scene.")
+			return
+		}
+		writeJSON(w, http.StatusAccepted, map[string]bool{"accepted": true})
 	case "/api/dmx/global-save", "/api/dmx/global-recall":
 		var body struct {
 			Session  uint64 `json:"session"`
@@ -109,6 +133,9 @@ func (a *API) dmxRequest(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			writeDMXLayout(w, settings)
+			return
+		}
+		if err := a.app.WaitForDMXSceneStop(r.Context()); err != nil {
 			return
 		}
 		state, err := fixture.RecallGlobalPreset(r.Context(), body.Session, body.Revision, body.Preset)
@@ -158,6 +185,9 @@ func (a *API) dmxRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		var state dmxino.Snapshot
 		var err error
+		if err = a.app.WaitForDMXSceneStop(r.Context()); err != nil {
+			return
+		}
 		if r.URL.Path == "/api/dmx/fade" {
 			state, err = fixture.Fade(r.Context(), body.Session, body.Revision, body.Fixture, body.Preset, body.Duration)
 		} else {

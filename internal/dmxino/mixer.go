@@ -254,7 +254,7 @@ func (m *Mixer) Recall(ctx context.Context, session, revision uint64, fixtureNam
 	if err != nil {
 		return Snapshot{}, err
 	}
-	return m.transitionMasters(ctx, session, state, fixture.masterLevels(preset.Levels),
+	return m.transitionMasters(ctx, ctx, session, state, fixture.masterLevels(preset.Levels),
 		fadeDuration(preset.FadeIn, 1), fadeDuration(preset.FadeOut, 1), epoch)
 }
 
@@ -289,7 +289,7 @@ func (m *Mixer) Fade(ctx context.Context, session, revision uint64, fixtureName,
 		target = preset.Levels
 	}
 	duration := time.Duration(durationMS) * time.Millisecond
-	return m.transitionMasters(ctx, session, state, fixture.masterLevels(target), duration, duration, epoch)
+	return m.transitionMasters(ctx, ctx, session, state, fixture.masterLevels(target), duration, duration, epoch)
 }
 
 func (f Fixture) masterLevels(levels []int) []ChannelLevel {
@@ -314,7 +314,7 @@ func fadeDuration(enabled bool, seconds float64) time.Duration {
 
 // The caller holds output, so neither a slider nor another preset can
 // interrupt the ordered non-master and master writes.
-func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Snapshot, targets []ChannelLevel, fadeIn, fadeOut time.Duration, epoch uint64) (Snapshot, error) {
+func (m *Mixer) transitionMasters(ctx, wireCtx context.Context, session uint64, state Snapshot, targets []ChannelLevel, fadeIn, fadeOut time.Duration, epoch uint64) (Snapshot, error) {
 	type dimmer struct {
 		index    int
 		from, to byte
@@ -343,9 +343,12 @@ func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Sna
 	if m.blackPending.Load() || m.fadeEpoch.Load() != epoch {
 		return Snapshot{}, ErrBlackInterrupted
 	}
+	if err := ctx.Err(); err != nil {
+		return Snapshot{}, err
+	}
 	var err error
 	if len(immediate) != 0 {
-		state, err = m.Controller.changeLevels(ctx, session, false, func(universe *[Channels]byte) {
+		state, err = m.Controller.changeLevels(wireCtx, session, false, func(universe *[Channels]byte) {
 			for _, d := range immediate {
 				universe[d.index] = d.to
 			}
@@ -360,7 +363,7 @@ func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Sna
 	for {
 		select {
 		case <-ctx.Done():
-			return Snapshot{}, ErrSession
+			return Snapshot{}, ctx.Err()
 		case <-m.ctx.Done():
 			return Snapshot{}, ErrSession
 		case <-ticker.C:
@@ -369,7 +372,7 @@ func (m *Mixer) transitionMasters(ctx context.Context, session uint64, state Sna
 			return Snapshot{}, ErrBlackInterrupted
 		}
 		elapsed := time.Since(started)
-		state, err = m.Controller.changeLevels(ctx, session, false, func(universe *[Channels]byte) {
+		state, err = m.Controller.changeLevels(wireCtx, session, false, func(universe *[Channels]byte) {
 			for _, d := range ramp {
 				from, to := float64(d.from), float64(d.to)
 				progress := min(1, float64(elapsed)/float64(d.duration))

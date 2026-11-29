@@ -1,3 +1,5 @@
+import {createSceneEditor} from './dmx-scenes.js';
+
 const channelCount = 512;
 const faderCount = 8;
 const defaultConfiguration = 'default';
@@ -50,6 +52,34 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   const deletionPrompt = find('dmx-delete-confirmation');
   const cancelDeletion = find('dmx-delete-cancel');
   const confirmDeletion = find('dmx-delete-confirm');
+  const sceneEditor = createSceneEditor({
+    t, localizedText,
+    save(scene, previous) {
+      return editLayout((_next, current) => {
+        const scenes = current.scenes ??= [];
+        const index = scenes.findIndex(item => item.name === previous);
+        if (index < 0) scenes.push(scene);
+        else scenes[index] = scene;
+      });
+    },
+    remove(button, name) {
+      requestDeletion(button, {
+        name,
+        title: 'Delete scene “{0}”?',
+        description: 'The saved scene steps will be removed.',
+        change(_, current) { current.scenes = current.scenes.filter(item => item.name !== name); },
+        nextFixture: selected,
+        nextPreset: preset.value,
+        after: find('dmx-scene-new')
+      });
+    },
+    play(profile, name) {
+      return perform('recall', () => api('POST', '/api/dmx/scene', {operation: 'play', profile, name}));
+    },
+    stop() {
+      return perform('recall', () => api('POST', '/api/dmx/scene', {operation: 'stop'}));
+    }
+  });
   const pending = new Map();
   let state = {}, layout, revision;
   let selected = '';
@@ -155,6 +185,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     showPresetSaved(globalSaveMessage);
     const previousGlobalPreset = globalPreset.value;
     activeProfile = layout?.profiles.find(item => item.name === layout.active);
+    sceneEditor.update(activeProfile);
     const fixtures = activeProfile?.fixtures ?? [];
     activeFixture = fixtures.find(item => item.name === selected) ?? fixtures[0];
     selected = activeFixture?.name ?? '';
@@ -226,11 +257,11 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     address.disabled = code.disabled = connect.disabled = disabled;
     profile.disabled = disabled;
     for (const control of find('dmx-layout').querySelectorAll('button, input:not([type=range])')) {
-      control.disabled = disabled;
+      if (!control.closest('#dmx-scenes')) control.disabled = disabled;
     }
     const deleteBusy = disabled || sending || pending.size > 0;
     deleteProfile.disabled = deleteBusy || !activeProfile ||
-      (activeProfile.name === defaultConfiguration && !activeProfile.fixtures.length && !activeProfile.globalPresets?.length);
+      (activeProfile.name === defaultConfiguration && !activeProfile.fixtures.length && !activeProfile.globalPresets?.length && !activeProfile.scenes?.length);
     deleteGlobalPreset.disabled = deleteBusy || !globalPreset.value;
     deleteFixture.disabled = deleteBusy || !activeFixture;
     deletePreset.disabled = deleteBusy || !preset.value;
@@ -239,6 +270,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     disconnect.hidden = !connected;
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
+    sceneEditor.setAvailable(!disabled && Boolean(activeProfile), live);
     globalPreset.disabled = disabled || !activeProfile?.globalPresets?.length;
     const selectedGlobal = selectedGlobalPreset();
     find('dmx-global-color-controls').hidden = !selectedGlobal;
@@ -414,12 +446,14 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       name,
       title: isDefault ? 'Clear the default configuration?' : 'Delete configuration “{0}”?',
       description: isDefault
-        ? 'All fixtures and presets in the default configuration will be removed. The empty default configuration will still be available.'
-        : 'All fixtures and presets in this configuration will be removed.',
+        ? 'The default configuration will be cleared, including its fixtures, presets and scenes.'
+        : 'All fixtures, presets and scenes in this configuration will be removed.',
       change(next, current) {
         if (isDefault) {
           current.fixtures = [];
           current.globalPresets = [];
+          current.scenes = [];
+          current.remoteOrder = [];
         } else {
           next.profiles = next.profiles.filter(item => item.name !== name);
           next.active = defaultConfiguration;

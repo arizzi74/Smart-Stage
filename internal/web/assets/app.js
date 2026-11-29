@@ -40,6 +40,7 @@ let adminCapabilities = {}, chooseFilesBusy = false;
 let playlistFileBusy = false, playlistFileRevision = 0;
 let playlistSorter = null, playlistSorterPromise = null, playlistSortOpening = false;
 let dmxFixture = null, dmxFixtureOpening = false;
+let openDMXOrder, dmxOrderOpening = false;
 let dmxBlackBusy = false;
 let dmxPresets = [], dmxPresetSignature = '';
 let remoteLinks = [], selectedRemoteURL = '', remoteRefresh = false;
@@ -895,7 +896,8 @@ function applyState(next) {
     } else {
       const black = button('BLACK', () => triggerRemoteDMX('black'), 'black');
       localizedAttribute(black, 'aria-label', () => t('BLACK: DMX blackout'));
-      $('remote-dmx').replaceChildren(black, ...dmxPresets.map(preset => {
+      const ordered = [...dmxPresets].sort((a, b) => (a.remotePosition || Number.MAX_SAFE_INTEGER) - (b.remotePosition || Number.MAX_SAFE_INTEGER));
+      $('remote-dmx').replaceChildren(black, ...ordered.map(preset => {
         const control = button(() => preset.kind === 'global' ? preset.preset : dmxPresetLabel(preset), () => triggerRemoteDMX(preset.id));
         const color = validCueColor(preset.color);
         if (color) {
@@ -1510,6 +1512,8 @@ function renderEditAvailability() {
   $('black').hidden = adminCapabilities.dmxFixture !== true;
   $('black').disabled = !dmxBlackAvailable() || dmxBlackBusy;
   $('show-dmx-section-label').hidden = adminCapabilities.dmxFixture !== true;
+  $('open-dmx-order').hidden = adminCapabilities.dmxFixture !== true;
+  $('open-dmx-order').disabled = !canUseDMX || dmxOrderOpening;
   $('show-dmx-section').disabled = !canEditDMX || !playlist || playlistBusy || playlistFileBusy;
   if (!playlistBusy) $('show-dmx-section').checked = Boolean(playlist?.showDMXSection);
   dmxFixture?.setAvailable(canUseDMX);
@@ -1930,6 +1934,23 @@ function dmxFixtureAvailable() {
   return adminPage && adminCapabilities.dmxFixture === true && online && role === 'admin' &&
     !quitBusy && !appClosed && !reloadingAdmin && !updatePending();
 }
+$('open-dmx-order').addEventListener('click', async () => {
+  if (!dmxFixtureAvailable() || dmxOrderOpening) return;
+  dmxOrderOpening = true;
+  renderEditAvailability();
+  try {
+    if (!openDMXOrder) {
+      const {createDMXRemoteOrder} = await import('./dmx-scenes.js');
+      openDMXOrder = createDMXRemoteOrder({api, t, localizedText, errorText});
+    }
+    if (dmxFixtureAvailable()) await openDMXOrder();
+  } catch (error) {
+    notify(() => errorText(error), true);
+  } finally {
+    dmxOrderOpening = false;
+    renderEditAvailability();
+  }
+});
 function dmxBlackAvailable() {
   return adminPage && adminCapabilities.dmxFixture === true && online && role === 'admin' &&
     !quitBusy && !appClosed && !reloadingAdmin;
@@ -2215,7 +2236,8 @@ function dmxChoiceKey(action) {
   return JSON.stringify([action.kind, action.profile, action.fixture || '', action.preset]);
 }
 function dmxPresetLabel(action) {
-  return action.kind === 'fixture' ? `${action.fixture} · ${action.preset}` : `${t('Global')} · ${action.preset}`;
+  const group = action.kind === 'fixture' ? action.fixture : t(action.kind === 'scene' ? 'Scene' : 'Global');
+  return `${group} · ${action.preset}`;
 }
 function renderDMXChoice(select, action) {
   const key = dmxChoiceKey(action);

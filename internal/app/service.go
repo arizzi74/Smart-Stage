@@ -171,6 +171,7 @@ type Service struct {
 	legacyStage         bool
 	dmxApply            func(context.Context, model.DMXAction) error
 	dmxInterruptFade    func()
+	dmxScene            *runningDMXScene
 	dmxPresets          []DMXPresetView
 	dmxSettingsRevision uint64
 	dmxJobs             chan cueDMXJob

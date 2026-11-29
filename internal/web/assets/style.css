@@ -384,6 +384,36 @@
   color: var(--dmx-ink, inherit);
 }
 .remote-dmx button:not(.black):hover:not(:disabled) { background: var(--dmx-fill, #35424a); }
+#dmx-scenes { margin-block: 14px; }
+.dmx-scene-step {
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.dmx-scene-step legend { color: var(--muted); font-size: .82rem; }
+.dmx-scene-step-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(128px, 100%), 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.dmx-scene-step-fields label { margin: 0; align-content: end; min-width: 0; font-size: .78rem; }
+.dmx-scene-step-fields select, .dmx-scene-step-fields input { min-width: 0; min-height: 38px; padding: 6px; }
+.dmx-scene-step button, #open-dmx-order, .dmx-order-list button { min-height: 36px; padding: 5px 10px; font-size: .8rem; }
+#dmx-order { max-width: 580px; max-height: calc(100dvh - 32px); }
+#dmx-order-close { width: auto; }
+.dmx-order-list { padding: 0; margin: 12px 0; max-height: 50vh; overflow-y: auto; }
+.dmx-order-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.dmx-order-list li span { overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .dmx-inline-form[data-dmx-delete-controls] { grid-template-columns: 1fr; }
 }

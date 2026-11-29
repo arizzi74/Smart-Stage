@@ -17,7 +17,8 @@ type DMXAction struct {
 
 type DMXPreset struct {
 	DMXAction
-	Color string `json:"color,omitempty"`
+	Color          string `json:"color,omitempty"`
+	RemotePosition int    `json:"remotePosition,omitempty"`
 }
 
 const DMXNameLimit = 64
@@ -31,9 +32,9 @@ func (d DMXAction) Valid() bool {
 	switch d.Kind {
 	case "", "black":
 		return d.Profile == "" && d.Fixture == "" && d.Preset == ""
-	case "global", "fixture":
+	case "global", "fixture", "scene":
 		return d.Profile != "" && ValidDMXLabel(d.Profile) && d.Preset != "" && ValidDMXLabel(d.Preset) &&
-			((d.Kind == "global" && d.Fixture == "") || (d.Kind == "fixture" && d.Fixture != "" && ValidDMXLabel(d.Fixture)))
+			((d.Kind != "fixture" && d.Fixture == "") || (d.Kind == "fixture" && d.Fixture != "" && ValidDMXLabel(d.Fixture)))
 	default:
 		return false
 	}

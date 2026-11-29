@@ -46,6 +46,8 @@ type Profile struct {
 	Name          string         `json:"name"`
 	Fixtures      []Fixture      `json:"fixtures"`
 	GlobalPresets []GlobalPreset `json:"globalPresets,omitempty"`
+	Scenes        []Scene        `json:"scenes,omitempty"`
+	RemoteOrder   []PresetRef    `json:"remoteOrder,omitempty"`
 }
 
 type GlobalPreset struct {
@@ -130,6 +132,9 @@ func validateLayout(layout Layout) error {
 			return ErrSettings
 		}
 		if !validGlobalPresets(profile.GlobalPresets) {
+			return ErrSettings
+		}
+		if !profile.validScenesAndOrder() {
 			return ErrSettings
 		}
 		active = active || profile.Name == layout.Active

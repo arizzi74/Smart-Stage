@@ -84,11 +84,16 @@ func TestDMXFixtureAdminRoutes(t *testing.T) {
 			t.Fatalf("unexpected permission result: HTTP %d, controller called %d", res.Code, fixture.calls)
 		}
 	}
-	if res := request(command, "GET", "/assets/dmx-fixture.js", "", remote, ""); res.Code != http.StatusNotFound {
-		t.Fatalf("remote received the Admin asset: HTTP %d", res.Code)
+	for _, asset := range []string{"/assets/dmx-fixture.js", "/assets/dmx-scenes.js"} {
+		if res := request(command, "GET", asset, "", remote, ""); res.Code != http.StatusNotFound {
+			t.Fatalf("remote received the Admin asset: HTTP %d", res.Code)
+		}
+		if res := request(api, "GET", asset, "", admin, ""); res.Code != http.StatusOK {
+			t.Fatalf("Admin did not receive the feature module: HTTP %d", res.Code)
+		}
 	}
-	if res := request(api, "GET", "/assets/dmx-fixture.js", "", admin, ""); res.Code != http.StatusOK {
-		t.Fatalf("Admin did not receive the feature module: HTTP %d", res.Code)
+	if res := request(command, "POST", "/api/dmx/scene", `{"operation":"stop"}`, remote, origin); res.Code != http.StatusForbidden {
+		t.Fatalf("remote could use the Admin scene endpoint: HTTP %d", res.Code)
 	}
 	if res := request(api, "POST", pairPath, `{"address":"192.168.1.23","code":"123456"}`, admin, origin); res.Code != 403 || !strings.Contains(res.Body.String(), "dmx_pair_denied") {
 		t.Fatal("Controller pairing denial was confused with expiration of the Admin session")

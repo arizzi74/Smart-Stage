@@ -1,7 +1,7 @@
-Smart Stage v2.0.0 brings media cues and [DMXino](https://github.com/arizzi74/DMXino) lighting control together on Apple Silicon Macs.
+Smart Stage v2.1.0 adds timed DMX scenes on Apple Silicon Macs.
 
-- Pair a DMXino controller in **DMX Fixture**. Patch and label faders, save fixture or global presets, and set separate fade-in and fade-out durations for global presets.
-- Assign a DMX preset, **Black**, or **None** to each playlist cue. Enable **Show DMX Section** to recall lighting presets or use **BLACK** from the remote.
-- Import and export mixer configurations. Load the three-fixture [Base sample](https://github.com/arizzi74/Smart-Stage/blob/v2.0.0/samples/base.smartstage-dmx.json) with **Import DMX configuration**.
+- Build a scene in **DMX Fixture → DMX scenes** from fixture presets, global presets, or **Blank**. Set each step’s hold time and optional entrance and exit fades for its Master channels.
+- Assign a scene to a playlist cue or run it from the remote. Scenes play once and leave the final lighting levels in place.
+- Use **DMX remote order** beside **Show DMX Section** to arrange scenes and presets after **BLACK**. The order and scenes are saved in the active DMX configuration and included in its export.
 
 Quit and reopen Smart Stage to install this Apple Silicon update before playback.

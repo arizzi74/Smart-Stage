@@ -35,6 +35,9 @@ func Handler() http.Handler {
 		case "/assets/dmx-fixture.js":
 			name = "dmx-fixture.js"
 			contentType = "text/javascript; charset=utf-8"
+		case "/assets/dmx-scenes.js":
+			name = "dmx-scenes.js"
+			contentType = "text/javascript; charset=utf-8"
 		case "/assets/playlist-sorter.css":
 			name = "playlist-sorter.css"
 			contentType = "text/css; charset=utf-8"

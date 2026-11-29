@@ -15,8 +15,12 @@ func (m *Mixer) Black(ctx context.Context) (Snapshot, error) {
 	defer m.blackPending.Store(false)
 	m.output.Lock()
 	defer m.output.Unlock()
+	return m.Controller.blackout(ctx, m.Settings().Layout.activeProfile().blackoutPreserve())
+}
+
+func (p Profile) blackoutPreserve() [Channels]bool {
 	var preserve, clearChannel [Channels]bool
-	for _, fixture := range m.Settings().Layout.activeProfile().Fixtures {
+	for _, fixture := range p.Fixtures {
 		count := fixture.channelCount()
 		hasMaster := slices.Contains(fixture.Masters[:min(count, len(fixture.Masters))], true)
 		for i := range count {
@@ -31,7 +35,7 @@ func (m *Mixer) Black(ctx context.Context) (Snapshot, error) {
 	for i := range preserve {
 		preserve[i] = preserve[i] && !clearChannel[i]
 	}
-	return m.Controller.blackout(ctx, preserve)
+	return preserve
 }
 
 func (f Fixture) channelCount() int {
@@ -144,6 +148,6 @@ func (m *Mixer) RecallGlobalPreset(ctx context.Context, session, revision uint64
 	if err != nil || len(targets) == 0 {
 		return state, err
 	}
-	return m.transitionMasters(ctx, session, state, targets,
+	return m.transitionMasters(ctx, ctx, session, state, targets,
 		fadeDuration(preset.FadeIn, preset.FadeInSeconds), fadeDuration(preset.FadeOut, preset.FadeOutSeconds), epoch)
 }

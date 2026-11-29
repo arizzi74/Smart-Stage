@@ -23,6 +23,19 @@ func (m *Mixer) CuePresets() (uint64, []model.DMXPreset) {
 			})
 		}
 	}
+	for _, scene := range profile.Scenes {
+		presets = append(presets, model.DMXPreset{
+			DMXAction: model.DMXAction{Kind: "scene", Profile: profile.Name, Preset: scene.Name},
+		})
+	}
+	positions := make(map[PresetRef]int, len(profile.RemoteOrder))
+	for i, ref := range profile.RemoteOrder {
+		positions[ref] = i + 1
+	}
+	for i := range presets {
+		preset := &presets[i]
+		preset.RemotePosition = positions[PresetRef{Kind: preset.Kind, Fixture: preset.Fixture, Name: preset.Preset}]
+	}
 	return settings.Revision, presets
 }
 
@@ -46,6 +59,8 @@ func (m *Mixer) ApplyCueDMX(ctx context.Context, action model.DMXAction) error {
 	case "fixture":
 		_, err := m.Recall(ctx, session, settings.Revision, action.Fixture, action.Preset)
 		return err
+	case "scene":
+		return m.runScene(ctx, settings.Layout.activeProfile(), action.Preset, session)
 	default:
 		return ErrPreset
 	}

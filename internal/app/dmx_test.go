@@ -11,6 +11,59 @@ import (
 	"smartstage/internal/playback"
 )
 
+func TestDMXSceneCanStartFromPlaybackAndBeReplaced(t *testing.T) {
+	s, native, _, _ := sceneSetup(t, model.StageSettings{})
+	starts := make(chan string, 2)
+	stops := make(chan string, 2)
+	fromCue := model.DMXAction{Kind: "scene", Profile: "default", Preset: "Opening"}
+	manual := model.DMXAction{Kind: "scene", Profile: "default", Preset: "Closing"}
+	s.SetDMXConnected(true)
+	s.SetDMXPresets(1, []model.DMXPreset{{DMXAction: fromCue}, {DMXAction: manual}})
+	s.SetDMXControl(func(ctx context.Context, action model.DMXAction) error {
+		starts <- action.Preset
+		<-ctx.Done()
+		stops <- action.Preset
+		return ctx.Err()
+	}, nil)
+	config := s.Playlist()
+	edit := PlaylistEdit{ExpectedRevision: config.PlaylistRevision}
+	for _, cue := range config.Cues {
+		item := CueEdit{ID: cue.ID, Label: cue.Label, Path: cue.Path}
+		if cue.ID == "music" {
+			item.DMX = &fromCue
+		}
+		edit.Cues = append(edit.Cues, item)
+	}
+	if _, err := s.EditPlaylist(edit); err != nil {
+		t.Fatal(err)
+	}
+	expect := func(events <-chan string, want string) {
+		t.Helper()
+		select {
+		case got := <-events:
+			if got != want {
+				t.Fatalf("got scene %q, want %q", got, want)
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("scene %q did not change", want)
+		}
+	}
+	scenePlaying(t, s, native, "music")
+	expect(starts, fromCue.Preset)
+	if err := s.PlayDMXScene(manual.Profile, manual.Preset); err != nil {
+		t.Fatal(err)
+	}
+	expect(stops, fromCue.Preset)
+	expect(starts, manual.Preset)
+	if err := s.WaitForDMXSceneStop(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	expect(stops, manual.Preset)
+	if snapshot := s.Snapshot(true); snapshot.DMXError != "" || snapshot.State != "playing" {
+		t.Fatalf("scene cancellation reported an error or interrupted playback: %+v", snapshot)
+	}
+}
+
 func TestDMXCuesAndRemotePresets(t *testing.T) {
 	s, native, _, _ := sceneSetup(t, model.StageSettings{})
 	global := model.DMXAction{Kind: "global", Profile: "default", Preset: "Opening"}

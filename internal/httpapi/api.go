@@ -247,7 +247,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !strings.HasPrefix(r.URL.Path, "/api/") {
-		if a.role == "command" && (r.URL.Path == "/assets/playlist-sorter.js" || r.URL.Path == "/assets/playlist-sorter.css" || r.URL.Path == "/assets/dmx-fixture.js") {
+		if a.role == "command" && (r.URL.Path == "/assets/playlist-sorter.js" || r.URL.Path == "/assets/playlist-sorter.css" || r.URL.Path == "/assets/dmx-fixture.js" || r.URL.Path == "/assets/dmx-scenes.js") {
 			http.NotFound(w, r)
 			return
 		}
@@ -381,7 +381,7 @@ func (a *API) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.gatewayRequest(w, r)
 	case "GET /api/dmx", "POST /api/dmx/connect", "PUT /api/dmx/channel", "POST /api/dmx/disconnect",
 		"GET /api/dmx/settings", "PUT /api/dmx/settings", "POST /api/dmx/recall", "POST /api/dmx/fade",
-		"POST /api/dmx/black", "POST /api/dmx/global-save", "POST /api/dmx/global-recall",
+		"POST /api/dmx/black", "POST /api/dmx/global-save", "POST /api/dmx/global-recall", "POST /api/dmx/scene",
 		"GET /api/dmx/export", "POST /api/dmx/import", "GET /api/dmx/file", "POST /api/dmx/file":
 		a.dmxRequest(w, r)
 	case "POST /api/quit", "POST /api/admin-presence", "POST /api/choose-files":
