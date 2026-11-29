@@ -10,6 +10,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
   const close = find('dmx-close');
   const black = find('dmx-black');
   const form = find('dmx-connect-form');
+  const controllerSection = find('dmx-connection');
   const address = find('dmx-address');
   const code = find('dmx-code');
   const connect = find('dmx-connect');
@@ -454,6 +455,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
           current.globalPresets = [];
           current.scenes = [];
           current.remoteOrder = [];
+          current.remoteHidden = [];
         } else {
           next.profiles = next.profiles.filter(item => item.name !== name);
           next.active = defaultConfiguration;
@@ -502,7 +504,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     });
   });
   cancelDeletion.addEventListener('click', cancelDelete);
-  for (const group of [edit, find('dmx-global-presets')]) {
+  for (const group of dialog.querySelectorAll('details')) {
     group.addEventListener('toggle', () => {
       if (!group.open && deletion && group.contains(deletionPrompt)) cancelDelete();
     });
@@ -528,7 +530,10 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     const connected = await perform('connect', async () => {
       useSnapshot(await api('POST', '/api/dmx/connect', credentials));
     });
-    if (dialog.open) (connected ? disconnect : code).focus();
+    if (dialog.open) {
+      if (connected) controllerSection.open = false;
+      (connected ? find('dmx-fixtures').querySelector('summary') : code).focus();
+    }
     void refresh();
   });
   disconnect.addEventListener('click', async () => {
@@ -540,7 +545,10 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       useSnapshot({});
     });
     await refresh();
-    if (dialog.open && !state.session) address.focus();
+    if (dialog.open && !state.session) {
+      controllerSection.open = true;
+      address.focus();
+    }
   });
   profile.addEventListener('change', async () => {
     const name = profile.value;
@@ -795,6 +803,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
       try {
         const [settings, snapshot] = await Promise.all([api('GET', '/api/dmx/settings'), api('GET', '/api/dmx')]);
         useSnapshot(snapshot);
+        controllerSection.open = !snapshot.session;
         useSettings(settings, true);
       } catch (cause) {
         showError(cause);

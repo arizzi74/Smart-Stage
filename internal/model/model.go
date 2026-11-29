@@ -114,13 +114,14 @@ type Outputs struct {
 }
 
 type StageSettings struct {
-	BackgroundCueID   string  `json:"backgroundCueId"`
-	BackgroundAudio   bool    `json:"backgroundAudio"`
-	AudioFadeEnabled  bool    `json:"audioFadeEnabled"`
-	AudioFadeSeconds  float64 `json:"audioFadeSeconds"`
-	VisualFadeEnabled bool    `json:"visualFadeEnabled"`
-	VisualFadeSeconds float64 `json:"visualFadeSeconds"`
-	ToggleAudio       bool    `json:"toggleAudio"` // Legacy stored preference; foreground buttons always pause/resume.
+	BackgroundCueID   string    `json:"backgroundCueId"`
+	BackgroundAudio   bool      `json:"backgroundAudio"`
+	BackgroundDMX     DMXAction `json:"backgroundDmx,omitzero"`
+	AudioFadeEnabled  bool      `json:"audioFadeEnabled"`
+	AudioFadeSeconds  float64   `json:"audioFadeSeconds"`
+	VisualFadeEnabled bool      `json:"visualFadeEnabled"`
+	VisualFadeSeconds float64   `json:"visualFadeSeconds"`
+	ToggleAudio       bool      `json:"toggleAudio"` // Legacy stored preference; foreground buttons always pause/resume.
 }
 
 // stageField distinguishes an explicit false/zero from an absent field. Null
@@ -157,15 +158,16 @@ func (s *StageSettings) UnmarshalJSON(data []byte) error {
 		return errors.New("stage settings must be an object")
 	}
 	var wire struct {
-		BackgroundCueID   stageField[string]  `json:"backgroundCueId"`
-		BackgroundAudio   stageField[bool]    `json:"backgroundAudio"`
-		AudioFadeEnabled  stageField[bool]    `json:"audioFadeEnabled"`
-		AudioFadeSeconds  stageField[float64] `json:"audioFadeSeconds"`
-		VisualFadeEnabled stageField[bool]    `json:"visualFadeEnabled"`
-		VisualFadeSeconds stageField[float64] `json:"visualFadeSeconds"`
-		ToggleAudio       stageField[bool]    `json:"toggleAudio"`
-		FadeEnabled       stageField[bool]    `json:"fadeEnabled"`
-		FadeSeconds       stageField[float64] `json:"fadeSeconds"`
+		BackgroundCueID   stageField[string]    `json:"backgroundCueId"`
+		BackgroundAudio   stageField[bool]      `json:"backgroundAudio"`
+		BackgroundDMX     stageField[DMXAction] `json:"backgroundDmx"`
+		AudioFadeEnabled  stageField[bool]      `json:"audioFadeEnabled"`
+		AudioFadeSeconds  stageField[float64]   `json:"audioFadeSeconds"`
+		VisualFadeEnabled stageField[bool]      `json:"visualFadeEnabled"`
+		VisualFadeSeconds stageField[float64]   `json:"visualFadeSeconds"`
+		ToggleAudio       stageField[bool]      `json:"toggleAudio"`
+		FadeEnabled       stageField[bool]      `json:"fadeEnabled"`
+		FadeSeconds       stageField[float64]   `json:"fadeSeconds"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
@@ -181,6 +183,7 @@ func (s *StageSettings) UnmarshalJSON(data []byte) error {
 	}
 	*s = StageSettings{
 		BackgroundCueID: wire.BackgroundCueID.or(s.BackgroundCueID), BackgroundAudio: wire.BackgroundAudio.or(s.BackgroundAudio),
+		BackgroundDMX:     wire.BackgroundDMX.or(s.BackgroundDMX),
 		AudioFadeEnabled:  wire.AudioFadeEnabled.or(wire.FadeEnabled.or(s.AudioFadeEnabled)),
 		AudioFadeSeconds:  wire.AudioFadeSeconds.or(wire.FadeSeconds.or(s.AudioFadeSeconds)),
 		VisualFadeEnabled: wire.VisualFadeEnabled.or(wire.FadeEnabled.or(s.VisualFadeEnabled)),
@@ -195,7 +198,7 @@ func validFadeSeconds(seconds float64) bool {
 }
 
 func (s StageSettings) Valid() bool {
-	return len(s.BackgroundCueID) <= 128 && validFadeSeconds(s.AudioFadeSeconds) && validFadeSeconds(s.VisualFadeSeconds)
+	return len(s.BackgroundCueID) <= 128 && s.BackgroundDMX.Valid() && validFadeSeconds(s.AudioFadeSeconds) && validFadeSeconds(s.VisualFadeSeconds)
 }
 
 type Config struct {

@@ -1,7 +1,7 @@
-Smart Stage v2.1.0 adds timed DMX scenes on Apple Silicon Macs.
+Smart Stage v2.1.1 improves the DMX setup and remote controls on Apple Silicon Macs.
 
-- Build a scene in **DMX Fixture → DMX scenes** from fixture presets, global presets, or **Blank**. Set each step’s hold time and optional entrance and exit fades for its Master channels.
-- Assign a scene to a playlist cue or run it from the remote. Scenes play once and leave the final lighting levels in place.
-- Use **DMX remote order** beside **Show DMX Section** to arrange scenes and presets after **BLACK**. The order and scenes are saved in the active DMX configuration and included in its export.
+- Collapse the separate connection, mixer configuration, fixtures and faders, presets, and scenes sections in **DMX Fixture**.
+- Drag entries in **DMX remote order** to move them. Check **Hide** to remove an entry from the remote while keeping it available for cue assignments. **BLACK** stays first.
+- Set **Default background DMX** in **Stage & sound** to recall a scene, preset, or **Black** when the default stage background appears. **None** leaves the current lighting as it is.
 
 Quit and reopen Smart Stage to install this Apple Silicon update before playback.

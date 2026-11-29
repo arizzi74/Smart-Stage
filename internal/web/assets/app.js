@@ -893,6 +893,7 @@ function applyState(next) {
     dmxPresets = next.dmxPresets || [];
     if (adminPage) {
       for (const [id, row] of playlistRows) renderDMXChoice(row.dmxSelect, playlist?.cues.find(cue => cue.id === id)?.dmx);
+      renderStageSettings();
     } else {
       const black = button('BLACK', () => triggerRemoteDMX('black'), 'black');
       localizedAttribute(black, 'aria-label', () => t('BLACK: DMX blackout'));
@@ -1544,6 +1545,8 @@ function renderEditAvailability() {
   $('enable-stage').disabled = !online || pending || state.outputFault;
   $('disable-stage').disabled = !online;
   const editingStage = !online || pending || playlistBusy || !playlist;
+  $('background-dmx-option').hidden = adminCapabilities.dmxFixture !== true;
+  $('background-dmx').disabled = editingStage || !canEditDMX;
   for (const id of ['background-cue', 'background-audio', 'audio-fade-enabled', 'visual-fade-enabled', 'save-stage-settings']) $(id).disabled = editingStage;
   $('reload-stage-settings').disabled = editingStage;
   $('reload-stage-settings').hidden = !stageSettingsDirty;
@@ -1941,7 +1944,7 @@ $('open-dmx-order').addEventListener('click', async () => {
   try {
     if (!openDMXOrder) {
       const {createDMXRemoteOrder} = await import('./dmx-scenes.js');
-      openDMXOrder = createDMXRemoteOrder({api, t, localizedText, errorText});
+      openDMXOrder = createDMXRemoteOrder({api, t, localizedText, localizedAttribute, errorText});
     }
     if (dmxFixtureAvailable()) await openDMXOrder();
   } catch (error) {
@@ -2204,14 +2207,8 @@ function renderPlaylist() {
     renderDMXChoice(dmxSelect, cue.dmx);
     dmxSelect.addEventListener('change', async () => {
       const key = dmxSelect.value;
-      const selected = dmxPresets.find(item => dmxChoiceKey(item) === key);
       const edited = cueEdits();
-      if (selected) {
-        const {kind, profile, fixture, preset} = selected;
-        edited[index].dmx = {kind, profile, fixture, preset};
-      } else {
-        edited[index].dmx = key === 'black' ? {kind: 'black'} : {};
-      }
+      edited[index].dmx = dmxChoiceAction(key);
       if (!await savePlaylist(edited, undefined, {preserveRows: true})) renderDMXChoice(dmxSelect, playlist?.cues.find(item => item.id === cue.id)?.dmx);
     });
     dmxLabel.append(dmxSelect); assignments.append(dmxLabel); info.append(assignments);
@@ -2234,6 +2231,12 @@ function dmxChoiceKey(action) {
   if (!action?.kind) return '';
   if (action.kind === 'black') return 'black';
   return JSON.stringify([action.kind, action.profile, action.fixture || '', action.preset]);
+}
+function dmxChoiceAction(key) {
+  if (!key) return {};
+  if (key === 'black') return {kind: 'black'};
+  const [kind, profile, fixture, preset] = JSON.parse(key);
+  return {kind, profile, fixture: fixture || undefined, preset};
 }
 function dmxPresetLabel(action) {
   const group = action.kind === 'fixture' ? action.fixture : t(action.kind === 'scene' ? 'Scene' : 'Global');
@@ -2268,6 +2271,8 @@ function renderStageSettings() {
     options.push(option(selected, () => `${cue?.label || t("Previous background")} · ${t('unavailable')}`));
   }
   $('background-cue').replaceChildren(...options); $('background-cue').value = selected;
+  const dmx = $('background-dmx');
+  renderDMXChoice(dmx, stageSettingsDirty ? dmxChoiceAction(dmx.value) : settings.backgroundDmx);
   if (!stageSettingsDirty) {
     stageSettingsRevision = playlist.playlistRevision;
     $('background-audio').checked = Boolean(settings.backgroundAudio);
@@ -2278,7 +2283,7 @@ function renderStageSettings() {
   }
   renderBackgroundStatus();
 }
-for (const id of ['background-cue', 'background-audio', 'audio-fade-enabled', 'audio-fade-seconds', 'visual-fade-enabled', 'visual-fade-seconds']) $(id).addEventListener('input', () => {
+for (const id of ['background-cue', 'background-dmx', 'background-audio', 'audio-fade-enabled', 'audio-fade-seconds', 'visual-fade-enabled', 'visual-fade-seconds']) $(id).addEventListener('input', () => {
   beginStageDraft();
   if (id === 'background-cue') captureStageBackground();
   reconcileStageDraft(playlist);
@@ -2302,6 +2307,7 @@ $('stage-settings-form').addEventListener('submit', async event => {
   }
   const settings = {
     backgroundCueId: $('background-cue').value, backgroundAudio: $('background-audio').checked,
+    backgroundDmx: $('background-dmx').value ? dmxChoiceAction($('background-dmx').value) : undefined,
     audioFadeEnabled: $('audio-fade-enabled').checked, audioFadeSeconds,
     visualFadeEnabled: $('visual-fade-enabled').checked, visualFadeSeconds,
     toggleAudio: Boolean(playlist.stage?.toggleAudio)

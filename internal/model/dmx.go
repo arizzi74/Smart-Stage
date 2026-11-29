@@ -19,6 +19,7 @@ type DMXPreset struct {
 	DMXAction
 	Color          string `json:"color,omitempty"`
 	RemotePosition int    `json:"remotePosition,omitempty"`
+	RemoteHidden   bool   `json:"remoteHidden,omitempty"`
 }
 
 const DMXNameLimit = 64

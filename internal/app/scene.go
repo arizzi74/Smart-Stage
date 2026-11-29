@@ -48,7 +48,12 @@ func imageFile(path string) bool {
 	return false
 }
 
-func (s *Service) applySceneLocked(hard bool) error {
+func (s *Service) applySceneLocked(hard bool) (err error) {
+	defer func() {
+		if err == nil {
+			s.updateDefaultBackgroundDMXLocked()
+		}
+	}()
 	s.sceneRevision++
 	s.sceneGeneration = s.generationSequence
 	audio := s.foreground.audioID
@@ -106,6 +111,20 @@ func (s *Service) applySceneLocked(hard bool) error {
 	}
 	s.legacyForegroundID = s.foreground.id
 	return nil
+}
+
+// Default lighting follows the visual transition, not audio changes or
+// refreshes of the existing scene. Wait for selected media to be prepared.
+func (s *Service) updateDefaultBackgroundDMXLocked() {
+	id := s.config.Stage.BackgroundCueID
+	shown := s.stageDesired && s.state.BackgroundOverrideCueID == "" &&
+		s.foreground.kind != "video" && s.image.path == "" &&
+		s.state.BackgroundCueID == id && (id == "" || s.background.cueID == id)
+	activated := shown && (!s.defaultVisible || s.defaultBackgroundID != id)
+	s.defaultVisible, s.defaultBackgroundID = shown, id
+	if activated {
+		s.triggerCueDMXLocked(cueLighting{action: s.config.Stage.BackgroundDMX, epoch: s.dmxEpoch})
+	}
 }
 
 func (s *Service) trackVolumeLocked(id string) float64 {
@@ -296,6 +315,9 @@ func (s *Service) prepareVisual(job visualJob, background bool) {
 }
 
 func (s *Service) ConfigureStage(ctx context.Context, edit StageEdit) (model.Config, error) {
+	if !edit.Settings.BackgroundDMX.Valid() {
+		return model.Config{}, problem("invalid_dmx_action", "Choose None, Black, or a DMX preset or scene.")
+	}
 	if !edit.Settings.Valid() {
 		return model.Config{}, problem("invalid_stage", "Audio and visual fade durations must each be between 0.1 and 30 seconds")
 	}

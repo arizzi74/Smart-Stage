@@ -32,9 +32,14 @@ func (m *Mixer) CuePresets() (uint64, []model.DMXPreset) {
 	for i, ref := range profile.RemoteOrder {
 		positions[ref] = i + 1
 	}
+	hidden := make(map[PresetRef]bool, len(profile.RemoteHidden))
+	for _, ref := range profile.RemoteHidden {
+		hidden[ref] = true
+	}
 	for i := range presets {
 		preset := &presets[i]
-		preset.RemotePosition = positions[PresetRef{Kind: preset.Kind, Fixture: preset.Fixture, Name: preset.Preset}]
+		ref := PresetRef{Kind: preset.Kind, Fixture: preset.Fixture, Name: preset.Preset}
+		preset.RemotePosition, preset.RemoteHidden = positions[ref], hidden[ref]
 	}
 	return settings.Revision, presets
 }

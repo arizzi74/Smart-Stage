@@ -154,7 +154,7 @@ func (s *Service) remoteDMXLocked(r PlayRequest) error {
 		action.Kind = "black"
 	} else {
 		for _, preset := range s.dmxPresets {
-			if preset.ID == r.CueID {
+			if preset.ID == r.CueID && !preset.RemoteHidden {
 				action = preset.DMXAction
 				break
 			}

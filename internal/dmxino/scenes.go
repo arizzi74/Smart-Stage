@@ -37,7 +37,7 @@ type SceneStep struct {
 }
 
 func (p Profile) validScenesAndOrder() bool {
-	if len(p.Scenes) > maxScenes || len(p.RemoteOrder) > maxScenes+maxPresets*(maxFixtures+1) {
+	if len(p.Scenes) > maxScenes || !p.validRemoteRefs(p.RemoteOrder) || !p.validRemoteRefs(p.RemoteHidden) {
 		return false
 	}
 	names := map[string]bool{}
@@ -57,8 +57,15 @@ func (p Profile) validScenesAndOrder() bool {
 			}
 		}
 	}
+	return true
+}
+
+func (p Profile) validRemoteRefs(refs []PresetRef) bool {
+	if len(refs) > maxScenes+maxPresets*(maxFixtures+1) {
+		return false
+	}
 	seen := map[PresetRef]bool{}
-	for _, ref := range p.RemoteOrder {
+	for _, ref := range refs {
 		if !(ref.Kind == "global" || ref.Kind == "fixture" || ref.Kind == "scene") || !ref.action(p.Name).Valid() || seen[ref] {
 			return false
 		}

@@ -195,32 +195,106 @@ export function createSceneEditor({t, localizedText, save, remove, play, stop}) 
   };
 }
 
-export function createDMXRemoteOrder({api, t, localizedText, errorText}) {
+export function createDMXRemoteOrder({api, t, localizedText, localizedAttribute, errorText}) {
   const dialog = find('dmx-order');
   const list = find('dmx-order-list');
   const save = find('dmx-order-save');
   const error = find('dmx-order-error');
-  let settings, profile, refs, busy = false;
+  let settings, profile, refs, hidden, busy = false;
+  let dragged, dropRow;
   const showError = cause => {
     error.hidden = !cause;
     localizedText(error, () => cause ? errorText(cause) : '');
   };
+
+  function clearDrop() {
+    dropRow?.classList.remove('drop-before', 'drop-after');
+    dropRow = undefined;
+  }
+
+  function finishDrag() {
+    clearDrop();
+    dragged?.row.classList.remove('is-dragging');
+    dragged = undefined;
+  }
+
+  function afterRow(row, event) {
+    const bounds = row.getBoundingClientRect();
+    return event.clientY > bounds.top + bounds.height / 2;
+  }
+
   function render() {
+    finishDrag();
     find('dmx-order-empty').hidden = busy || !refs || refs.length > 0;
     list.replaceChildren(...(refs || []).map((ref, index) => {
       const row = document.createElement('li');
+      const grip = document.createElement('span');
+      grip.className = 'dmx-order-grip';
+      grip.textContent = '⠿';
+      grip.draggable = !busy;
+      grip.setAttribute('aria-hidden', 'true');
+      localizedAttribute(grip, 'title', () => t('Drag to reorder'));
+      grip.addEventListener('dragstart', event => {
+        if (busy || !event.dataTransfer) {
+          event.preventDefault();
+          return;
+        }
+        dragged = {row, index};
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', 'dmx-order');
+        event.dataTransfer.setDragImage(row, 12, row.offsetHeight / 2);
+        row.classList.add('is-dragging');
+      });
+      grip.addEventListener('dragend', finishDrag);
+      row.addEventListener('dragover', event => {
+        if (!dragged || busy) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        clearDrop();
+        dropRow = row;
+        row.classList.add(afterRow(row, event) ? 'drop-after' : 'drop-before');
+      });
+      row.addEventListener('drop', event => {
+        if (!dragged || busy) return;
+        event.preventDefault();
+        const start = dragged.index;
+        let end = index + Number(afterRow(row, event));
+        if (start < end) end--;
+        finishDrag();
+        if (end === start) return;
+        const [moved] = refs.splice(start, 1);
+        refs.splice(end, 0, moved);
+        render();
+      });
       const label = document.createElement('span');
+      label.className = 'dmx-order-name';
       localizedText(label, () => targetName(ref, t));
-      row.append(label);
+      const hideLabel = document.createElement('label');
+      hideLabel.className = 'check dmx-order-hide';
+      const hide = document.createElement('input');
+      hide.type = 'checkbox';
+      hide.checked = hidden.has(refKey(ref));
+      hide.disabled = busy;
+      row.classList.toggle('is-hidden', hide.checked);
+      hide.addEventListener('input', () => {
+        if (hide.checked) hidden.add(refKey(ref));
+        else hidden.delete(refKey(ref));
+        row.classList.toggle('is-hidden', hide.checked);
+      });
+      const hideText = document.createElement('span');
+      localizedAttribute(hide, 'aria-label', () => t('Hide {0} on remote', {0: targetName(ref, t)}));
+      localizedText(hideText, () => t('Hide'));
+      hideLabel.append(hide, hideText);
+      row.append(grip, label, hideLabel);
+      const movement = document.createElement('div');
+      movement.className = 'dmx-order-arrows';
       const arrows = [[-1, '↑ Up', 'Move {0} up'], [1, '↓ Down', 'Move {0} down']];
       for (const [offset, caption, accessibleName] of arrows) {
         const control = document.createElement('button');
         control.type = 'button';
         control.className = 'quiet';
-        localizedText(control, () => {
-          control.setAttribute('aria-label', t(accessibleName, {0: targetName(ref, t)}));
-          return t(caption);
-        });
+        localizedAttribute(control, 'aria-label', () => t(accessibleName, {0: targetName(ref, t)}));
+        localizedText(control, () => t(caption));
         const next = index + offset;
         control.disabled = busy || next < 0 || next >= refs.length;
         control.addEventListener('click', () => {
@@ -229,8 +303,9 @@ export function createDMXRemoteOrder({api, t, localizedText, errorText}) {
           const buttons = [...list.children[next].querySelectorAll('button')];
           (buttons[offset === -1 ? 0 : 1].disabled ? buttons.find(button => !button.disabled) : buttons[offset === -1 ? 0 : 1])?.focus();
         });
-        row.append(control);
+        movement.append(control);
       }
+      row.append(movement);
       return row;
     }));
     save.disabled = busy || !refs?.length;
@@ -243,6 +318,7 @@ export function createDMXRemoteOrder({api, t, localizedText, errorText}) {
     render();
     try {
       profile.remoteOrder = refs;
+      profile.remoteHidden = refs.filter(ref => hidden.has(refKey(ref)));
       await api('PUT', '/api/dmx/settings', {revision: settings.revision, layout: settings.layout});
       dialog.close();
     } catch (cause) {
@@ -256,12 +332,14 @@ export function createDMXRemoteOrder({api, t, localizedText, errorText}) {
     if (dialog.open || busy) return;
     busy = true;
     settings = profile = refs = undefined;
+    hidden = new Set();
     showError();
     render();
     dialog.showModal();
     try {
       settings = await api('GET', '/api/dmx/settings');
       profile = settings.layout.profiles.find(item => item.name === settings.layout.active);
+      hidden = new Set((profile.remoteHidden || []).map(refKey));
       const targets = profileTargets(profile);
       const ordered = new Map(targets.map(ref => [refKey(ref), ref]));
       refs = [];

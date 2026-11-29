@@ -48,6 +48,7 @@ type Profile struct {
 	GlobalPresets []GlobalPreset `json:"globalPresets,omitempty"`
 	Scenes        []Scene        `json:"scenes,omitempty"`
 	RemoteOrder   []PresetRef    `json:"remoteOrder,omitempty"`
+	RemoteHidden  []PresetRef    `json:"remoteHidden,omitempty"`
 }
 
 type GlobalPreset struct {

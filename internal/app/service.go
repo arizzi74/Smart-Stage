@@ -158,6 +158,8 @@ type Service struct {
 	generationSequence  uint64
 	transportSequence   uint64
 	backgroundMuted     bool
+	defaultVisible      bool
+	defaultBackgroundID string
 	image               presentationSource
 	background          presentationSource
 	visualLoads         chan visualJob
@@ -216,8 +218,14 @@ func (s *Service) Snapshot(admin bool) State {
 	out := s.state
 	out.PlaylistRevision = s.config.PlaylistRevision
 	out.ShowDMXSection = s.config.ShowDMXSection
-	if admin || out.ShowDMXSection {
+	if admin {
 		out.DMXPresets = s.dmxPresets
+	} else if out.ShowDMXSection {
+		for _, preset := range s.dmxPresets {
+			if !preset.RemoteHidden {
+				out.DMXPresets = append(out.DMXPresets, preset)
+			}
+		}
 	}
 	if !admin {
 		out.DMXError = ""
@@ -225,6 +233,9 @@ func (s *Service) Snapshot(admin bool) State {
 	}
 	out.Outputs = s.config.Outputs
 	out.Stage = s.config.Stage
+	if !admin {
+		out.Stage.BackgroundDMX = model.DMXAction{}
+	}
 	out.Sections = append([]model.Section{}, s.config.Sections...)
 	out.Cues = make([]CueView, 0, len(s.config.Cues))
 	for i, c := range s.config.Cues {

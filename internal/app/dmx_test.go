@@ -64,6 +64,75 @@ func TestDMXSceneCanStartFromPlaybackAndBeReplaced(t *testing.T) {
 	}
 }
 
+func TestDefaultBackgroundDMXOnlyRecallsOnVisualActivation(t *testing.T) {
+	action := model.DMXAction{Kind: "scene", Profile: "default", Preset: "Lobby"}
+	s, native, _, paths := sceneSetup(t, model.StageSettings{BackgroundCueID: "backdrop", BackgroundDMX: action})
+	applied := make(chan model.DMXAction, 8)
+	s.SetDMXControl(func(_ context.Context, look model.DMXAction) error {
+		applied <- look
+		return nil
+	}, nil)
+	eventually(t, func() bool { return native.latest().BackgroundPath == paths["backdrop"] })
+	expect := func() {
+		t.Helper()
+		select {
+		case got := <-applied:
+			if got != action {
+				t.Fatalf("wrong default lighting: %+v", got)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("default background did not recall the configured lighting")
+		}
+	}
+	if err := s.Stage(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	expect()
+	sceneStageCompletion(t, s, native, native.latest())
+	scenePlaying(t, s, native, "music")
+	s.mu.Lock()
+	recalls := s.dmxSequence
+	s.mu.Unlock()
+	if recalls != 1 {
+		t.Fatalf("audio playback changed background lighting %d times", recalls)
+	}
+	scenePlaying(t, s, native, "video")
+	if _, err := s.Stop(StopRequest{RequestID: "stop-video-background"}); err != nil {
+		t.Fatal(err)
+	}
+	expect()
+	if _, err := play(s, "background-video", "select-background-override"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() bool { return native.latest().BackgroundPath == paths["background-video"] })
+	if _, err := play(s, "background-video", "restore-default-dmx"); err != nil {
+		t.Fatal(err)
+	}
+	expect()
+	if err := s.Stage(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Stage(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	expect()
+	if s.Snapshot(false).Stage.BackgroundDMX.Kind != "" || s.Snapshot(true).Stage.BackgroundDMX != action {
+		t.Fatal("default DMX assignment should be visible in Admin only")
+	}
+	exported, err := s.ExportPlaylist()
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := json.Marshal(exported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoded, err := DecodePlaylist(strings.NewReader(string(body)))
+	if err != nil || decoded.Stage.BackgroundDMX != action {
+		t.Fatalf("the default background lighting was lost in the playlist file: %v", err)
+	}
+}
+
 func TestDMXCuesAndRemotePresets(t *testing.T) {
 	s, native, _, _ := sceneSetup(t, model.StageSettings{})
 	global := model.DMXAction{Kind: "global", Profile: "default", Preset: "Opening"}
@@ -169,7 +238,15 @@ func TestDMXCuesAndRemotePresets(t *testing.T) {
 	if state := s.Snapshot(true); state.ActiveCueID != "music" || state.State != "playing" {
 		t.Fatal("remote lighting interrupted the music")
 	}
-	s.SetDMXPresets(2, nil)
+	s.SetDMXPresets(2, []model.DMXPreset{{DMXAction: global, RemoteHidden: true}})
+	if len(s.Snapshot(false).DMXPresets) != 0 || len(s.Snapshot(true).DMXPresets) != 1 {
+		t.Fatal("remote visibility affected the Admin catalog or leaked hidden items")
+	}
+	request.RequestID = "dmx-hidden-after-save"
+	if _, err := s.Play(request); err == nil {
+		t.Fatal("remote recalled a hidden preset using a stale button")
+	}
+	s.SetDMXPresets(3, nil)
 	request.RequestID = "dmx-deleted-001"
 	if _, err := s.Play(request); err == nil {
 		t.Fatal("remote recalled a deleted preset")

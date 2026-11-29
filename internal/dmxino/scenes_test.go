@@ -34,11 +34,12 @@ func TestSceneFadesBlankAndKeepsPairingOnCancellation(t *testing.T) {
 		{Name: "Stale", Steps: []SceneStep{{Preset: warm}, {Preset: PresetRef{Kind: "global", Name: "Removed"}}}},
 	}
 	profile.RemoteOrder = []PresetRef{scene, warm}
+	profile.RemoteHidden = []PresetRef{warm}
 	if _, err := m.SaveLayout(m.Settings().Revision, layout); err != nil {
 		t.Fatal(err)
 	}
 	_, choices := m.CuePresets()
-	if len(choices) != 4 || choices[0].RemotePosition != 2 || choices[1].RemotePosition != 1 || choices[1].Kind != "scene" {
+	if len(choices) != 4 || choices[0].RemotePosition != 2 || !choices[0].RemoteHidden || choices[1].RemotePosition != 1 || choices[1].Kind != "scene" || choices[1].RemoteHidden {
 		t.Fatalf("wrong scene catalog and remote order: %+v", choices)
 	}
 	if err := m.ApplyCueDMX(t.Context(), scene.action(profile.Name)); err != nil {
