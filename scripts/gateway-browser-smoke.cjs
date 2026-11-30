@@ -19,6 +19,7 @@ const path = require('node:path');
     admin.on('request', request => adminRequests.push(new URL(request.url()).pathname));
     await admin.goto(config.adminURL + '/admin');
     await admin.locator('#connection.live').waitFor();
+    assert.equal(await admin.locator('#remote-fullscreen').isVisible(), false);
     await admin.waitForFunction(() => document.getElementById('gateway-mode').value === 'gateway' && !document.getElementById('gateway-fields').hidden);
     assert.equal(await admin.locator('#remote-connection-settings').evaluate(node => node.open), false, 'connection settings begin collapsed');
     assert.equal(await admin.locator('#files-section, a[href="#files-section"]').count(), 0);
@@ -164,9 +165,31 @@ const path = require('node:path');
     await page.locator('[data-cue-id="gateway-browser-cue"]').click();
     assert.equal((await resume).status(), 202);
     await page.waitForFunction(() => window.__gatewaySSEStates.at(-1).state === 'playing');
+    const fullscreen = page.locator('#remote-fullscreen');
+    await fullscreen.tap();
+    await page.waitForFunction(() => document.fullscreenElement === document.documentElement
+      && document.getElementById('keep-awake-status').textContent === 'On');
+    assert.equal(await fullscreen.textContent(), 'Exit full screen');
+    assert.equal(await page.evaluate(() => window.__wakeRequests), 1);
+    await fullscreen.tap();
+    await page.waitForFunction(() => !document.fullscreenElement && window.__wakeReleases === 1);
+    assert.equal(await fullscreen.textContent(), 'Full screen');
+    assert.equal(await page.locator('#keep-awake-status').textContent(), 'Off');
+
     await page.locator('#keep-awake').click();
     await page.waitForFunction(() => document.getElementById('keep-awake-status').textContent === 'On');
-    assert.equal(await page.evaluate(() => window.__wakeRequests), 1);
+    await fullscreen.tap();
+    await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+    // A browser-initiated exit may deliver Escape before fullscreenchange.
+    await page.evaluate(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      return document.exitFullscreen();
+    });
+    await page.waitForFunction(() => document.getElementById('remote-fullscreen').textContent === 'Full screen');
+    assert.equal(await page.evaluate(() => window.__wakeRequests), 2);
+    assert.equal(await page.evaluate(() => window.__wakeReleases), 1);
+    assert.equal(await page.locator('#keep-awake-status').textContent(), 'On');
+    assert.equal(mutations.some(m => m.path.endsWith('/api/emergency-stop')), false);
     const beforeStop = await page.evaluate(() => window.__gatewaySSEStates.at(-1).stopEpoch);
     const stop = page.waitForResponse(response => response.url().endsWith('/api/stop'));
     await page.locator('#stop').click();
@@ -192,7 +215,7 @@ const path = require('node:path');
     assert.equal((await logout).status(), 200);
     await page.locator('#pairing').waitFor({ state: 'visible' });
     assert.equal((await context.cookies()).filter(c => c.name === 'smartstage_command_session').length, 0);
-    assert.equal(await page.evaluate(() => window.__wakeReleases), 1);
+    assert.equal(await page.evaluate(() => window.__wakeReleases), 2);
     assert.equal(adminRequests.some(p => ['/api/files', '/api/inspect'].includes(p)), false, 'Admin performs no hidden folder browsing');
     const report = {
       actualTLSGateway: true, actualHostTunnel: true, actualAdminConfiguration: true,
@@ -205,7 +228,8 @@ const path = require('node:path');
       actualSSEPlaybackTransitions: true, actualTLSRelayPauseSeekResume: true, endpointRelativeAssetsAndRequests: true,
       publicPairingFragmentRemovedBeforeRequest: true, noPairingSecretInBrowserStorage: true,
       CSPWithoutViolations: true, logoutRevokesCookieAndWakeLock: true,
-      HTTPSWakeLockRequested: true, nativePlaybackSimulated: true, deviceWakeLockGrantSimulated: true,
+      HTTPSWakeLockRequested: true, remoteFullscreenAndWakeLock: true,
+      nativePlaybackSimulated: true, deviceWakeLockGrantSimulated: true,
       publicRequestCount: publicRequests.length, browserErrors: errors
     };
     fs.writeFileSync(path.join(config.outputDir, 'gateway-browser.json'), JSON.stringify(report, null, 2) + '\n');

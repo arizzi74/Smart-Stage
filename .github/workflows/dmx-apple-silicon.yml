@@ -1,7 +1,7 @@
 name: Publish DMX Fixture for Apple Silicon
 on:
   push:
-    tags: [v2.1.1]
+    tags: [v2.1.2]
 permissions:
   contents: read
 jobs:
@@ -102,8 +102,8 @@ jobs:
       cancel-in-progress: false
     env:
       VERSION: ${{ github.ref_name }}
-      PREVIOUS_VERSION: v2.1.0
-      PREVIOUS_SOURCE: 27adff92b20764209f921c454d60e2ce40d52c76
+      PREVIOUS_VERSION: v2.1.1
+      PREVIOUS_SOURCE: 79956a3b28982d9ed5e2a02b498308d3ee26af72
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16

@@ -657,11 +657,47 @@ function connection(connected) {
   if (adminPage) { renderUpdateStatus(); renderEditAvailability(); }
   renderLanguageControls(); renderSeek(); renderMasterVolume(); renderRemoteDMX();
 }
+const fullscreenButton = $('remote-fullscreen');
+const fullscreenSupported = !adminPage && document.fullscreenEnabled
+  && typeof document.documentElement.requestFullscreen === 'function'
+  && typeof document.exitFullscreen === 'function';
+let changingFullscreen = false;
+function syncRemoteFullscreen() {
+  if (!fullscreenSupported) return;
+  const active = document.fullscreenElement === document.documentElement;
+  fullscreenButton.hidden = role !== 'command';
+  fullscreenButton.disabled = changingFullscreen;
+  fullscreenButton.setAttribute('aria-pressed', String(active));
+  localizedText(fullscreenButton, () => active ? t("Exit full screen") : t("Full screen"));
+  window.smartStageWakeLock?.setFullscreen(active);
+  if (active && role !== 'command' && !changingFullscreen) {
+    void document.exitFullscreen().catch(() => {});
+  }
+}
+if (fullscreenSupported) {
+  document.addEventListener('fullscreenchange', syncRemoteFullscreen);
+  fullscreenButton.addEventListener('click', async () => {
+    if (changingFullscreen || role !== 'command') return;
+    const active = document.fullscreenElement === document.documentElement;
+    changingFullscreen = true;
+    fullscreenButton.disabled = true;
+    try {
+      if (active) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+      notify('');
+    } catch (_) {
+      notify(() => active ? t("Could not exit full screen.") : t("Could not enter full screen."), true);
+    } finally {
+      changingFullscreen = false;
+      syncRemoteFullscreen();
+    }
+  });
+}
 function showPair() {
   if (appClosed || quitBusy || reloadingAdmin) return;
   if (!adminPage) window.smartStageWakeLock?.setConnected(false);
   connection(false); disconnectEvents();
-  if (!adminPage) { csrf = ''; role = ''; }
+  if (!adminPage) { csrf = ''; role = ''; syncRemoteFullscreen(); }
   if (adminPage) { void connectLocalAdmin(); return; }
   if (!$('pairing').open) $('pairing').showModal();
 }
@@ -2383,7 +2419,7 @@ async function setStageOutput(enabled) {
 for (const [id, enabled] of [['enable-stage', true], ['disable-stage', false]]) $(id).addEventListener('click', () => { void setStageOutput(enabled); });
 $('remote-stage').addEventListener('click', () => { void setStageOutput(!state?.stageEnabled); });
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Escape' || event.repeat || !csrf || !online || $('pairing').open || $('playlist-load-confirm').open || $('dmx-fixture').open || playlistSorter?.isOpen()) return;
+  if (event.key !== 'Escape' || event.repeat || document.fullscreenElement || !csrf || !online || $('pairing').open || $('playlist-load-confirm').open || $('dmx-fixture').open || playlistSorter?.isOpen()) return;
   event.preventDefault(); cancelSeekGesture(); renderSeek(); cancelMasterVolume(true);
   ++masterVolumeStopPending; renderMasterVolume();
   const sequence = ++controlSequence;
@@ -2399,7 +2435,10 @@ async function initializeSession() {
   $('admin-view').hidden = !adminPage; $('command-view').hidden = adminPage;
   $('logout').hidden = adminPage;
   $('transport-tools').hidden = adminPage;
-  if (!adminPage) window.smartStageWakeLock?.setConnected(role === 'command');
+  if (!adminPage) {
+    window.smartStageWakeLock?.setConnected(role === 'command');
+    syncRemoteFullscreen();
+  }
   connectEvents();
   if (adminPage) { await Promise.all([loadLanguage(), loadGateway(), loadRemoteControl(), loadPlaylist(), loadDevices(), loadUpdateStatus()]); }
   return true;

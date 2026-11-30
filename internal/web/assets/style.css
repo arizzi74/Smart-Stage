@@ -12,7 +12,8 @@
 .transport-tools #logout{min-height:25px;padding:3px 6px;font-size:.66rem;font-weight:500;color:var(--muted)}
 .awake-control{display:flex;flex-direction:column;gap:3px}
 #keep-awake-status{max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:.6rem;color:var(--muted)}
-#keep-awake[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#keep-awake[aria-pressed=true],#remote-fullscreen[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#remote-fullscreen{grid-column:1/-1}
 #remote-stage[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 .cue.custom-color{background:var(--cue-fill);color:var(--cue-ink);border-color:var(--cue-fill)}
 .cue.custom-color:hover:not(:disabled){background:var(--cue-fill);box-shadow:inset 0 0 0 2px var(--cue-ink)}

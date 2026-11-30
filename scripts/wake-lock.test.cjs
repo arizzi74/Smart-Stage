@@ -86,6 +86,39 @@ test('off/on during a pending request discards the stale lock then fulfills new 
   assert.equal(current.released, true); assert.equal(h.status.textContent, 'Off');
 });
 
+test('full screen keeps the remote awake until exit', async () => {
+  const h = setup(); h.api.setConnected(true);
+  h.api.setFullscreen(true); await settle();
+  assert.deepEqual(h.calls, ['screen']);
+  assert.equal(h.status.textContent, 'On');
+  assert.equal(h.button.disabled, true);
+  h.visible(false); await settle();
+  assert.equal(h.locks[0].released, true);
+  h.visible(true); await settle();
+  assert.deepEqual(h.calls, ['screen', 'screen']);
+  h.api.setFullscreen(false); await settle();
+  assert.equal(h.locks[1].released, true);
+  assert.equal(h.status.textContent, 'Off');
+  assert.equal(h.button.disabled, false);
+});
+
+test('full screen preserves manual Keep awake across entry and exit', async () => {
+  const h = setup(); h.api.setConnected(true);
+  h.button.emit('click'); await settle();
+  h.api.setFullscreen(true); h.api.setFullscreen(false); await settle();
+  assert.deepEqual(h.calls, ['screen']);
+  assert.equal(h.locks[0].released, false);
+  assert.equal(h.button.textContent, 'Allow sleep');
+});
+
+test('exiting full screen releases a pending lock when it arrives', async () => {
+  let resolve; const h = setup({request: () => new Promise(r => {resolve = r;})});
+  h.api.setConnected(true); h.api.setFullscreen(true); h.api.setFullscreen(false);
+  const acquired = lock(); resolve(acquired); await settle();
+  assert.equal(acquired.released, true);
+  assert.equal(h.status.textContent, 'Off');
+});
+
 // Language changes update copy only; they must not release or request a lock.
 test('switching language keeps the same active wake lock', async () => {
   const h = setup(); h.api.setConnected(true); h.button.emit('click'); await settle();

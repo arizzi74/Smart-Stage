@@ -10,16 +10,18 @@
   const supported = window.isSecureContext && typeof navigator.wakeLock?.request === 'function';
   let connected = false;
   let wanted = false;
+  let fullscreen = false;
   let sentinel = null;
   let pending = false;
   let epoch = 0;
-  let failure = '';
+  let failure = false;
+  const wantsScreen = () => wanted || fullscreen;
 
   function render() {
     const active = !!sentinel && !sentinel.released;
-    button.disabled = !connected || !supported;
-    button.setAttribute('aria-pressed', String(wanted));
-    localizedText(button, () => wanted ? t("Allow sleep") : t("Keep awake"));
+    button.disabled = !connected || !supported || fullscreen;
+    button.setAttribute('aria-pressed', String(supported && wantsScreen()));
+    localizedText(button, () => wanted && !fullscreen ? t("Allow sleep") : t("Keep awake"));
     let label, detail;
     if (!window.isSecureContext) {
       label = t("Needs HTTPS");
@@ -35,10 +37,14 @@
       detail = t("Asking the browser to keep this screen awake.");
     } else if (failure) {
       label = t("Not active");
-      detail = t(failure);
-    } else if (wanted) {
+      detail = fullscreen
+        ? t("The browser could not keep the screen awake. Check power-saving settings, then re-enter full screen to retry.")
+        : t("The browser could not keep the screen awake. Check power-saving settings, then turn Keep awake off and on to retry.");
+    } else if (wantsScreen()) {
       label = t("Paused");
-      detail = t("The screen wake lock was released. It will be requested again when you return to this page; turn Keep awake off and on to retry now.");
+      detail = fullscreen
+        ? t("The screen wake lock was released. It will be requested again when you return to this page, or you can re-enter full screen to retry.")
+        : t("The screen wake lock was released. It will be requested again when you return to this page; turn Keep awake off and on to retry now.");
     } else {
       label = t("Off");
       detail = t("Keep this screen awake while using the remote. The browser and device may still release the wake lock.");
@@ -59,14 +65,14 @@
   }
 
   async function request() {
-    if (!connected || !wanted || !supported || pending || sentinel || document.visibilityState !== 'visible') return;
+    if (!connected || !wantsScreen() || !supported || pending || sentinel || document.visibilityState !== 'visible') return;
     const ticket = epoch;
     pending = true;
-    failure = '';
+    failure = false;
     render();
     try {
       const acquired = await navigator.wakeLock.request('screen');
-      if (ticket !== epoch || !connected || !wanted || document.visibilityState !== 'visible') {
+      if (ticket !== epoch || !connected || !wantsScreen() || document.visibilityState !== 'visible') {
         await acquired.release();
         return;
       }
@@ -78,22 +84,20 @@
         render();
       });
     } catch (_) {
-      if (ticket === epoch) {
-        failure = "The browser could not keep the screen awake. Check power-saving settings, then turn Keep awake off and on to retry.";
-      }
+      if (ticket === epoch) failure = true;
     } finally {
       pending = false;
       render();
       // A visibility change or a new connection may invalidate an in-flight
       // request. Honor a newer user intent without retaining a stale lock.
-      if (ticket !== epoch && wanted && connected && document.visibilityState === 'visible') void request();
+      if (ticket !== epoch && wantsScreen() && connected && document.visibilityState === 'visible') void request();
     }
   }
 
   button.addEventListener('click', () => {
-    if (!connected || !supported) return;
+    if (!connected || !supported || fullscreen) return;
     wanted = !wanted;
-    failure = '';
+    failure = false;
     if (wanted) void request();
     else release();
     render();
@@ -103,15 +107,26 @@
     else release();
   });
   window.addEventListener('pagehide', () => {
-    wanted = false;
+    wanted = fullscreen = false;
+    failure = false;
     release();
   });
   window.smartStageWakeLock = {
     setConnected(value) {
       connected = !!value;
       if (!connected) {
-        wanted = false;
-        failure = '';
+        wanted = fullscreen = false;
+        failure = false;
+        release();
+      }
+      render();
+    },
+    setFullscreen(value) {
+      if (!connected || fullscreen === value) return;
+      fullscreen = value;
+      if (fullscreen) void request();
+      else if (!wanted) {
+        failure = false;
         release();
       }
       render();

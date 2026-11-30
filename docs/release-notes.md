@@ -1,7 +1,6 @@
-Smart Stage v2.1.1 improves the DMX setup and remote controls on Apple Silicon Macs.
+Smart Stage v2.1.2 adds a full-screen mode to the remote served by Apple Silicon Macs.
 
-- Collapse the separate connection, mixer configuration, fixtures and faders, presets, and scenes sections in **DMX Fixture**.
-- Drag entries in **DMX remote order** to move them. Check **Hide** to remove an entry from the remote while keeping it available for cue assignments. **BLACK** stays first.
-- Set **Default background DMX** in **Stage & sound** to recall a scene, preset, or **Black** when the default stage background appears. **None** leaves the current lighting as it is.
+- Tap **Full screen** in a supported browser, including Chrome on Android tablets. Tap **Exit full screen** to return to the browser view.
+- Over HTTPS, the remote asks the browser to keep the screen awake while full screen is active. Exiting releases that wake lock unless **Keep awake** was already enabled.
 
 Quit and reopen Smart Stage to install this Apple Silicon update before playback.
