@@ -1,11 +1,11 @@
 # Smart Stage implementation status
 
-The desktop application and Linux gateway are released as **Smart Stage 2.1.6**.
+The desktop application and Linux gateway are released as **Smart Stage 2.1.8**.
 The release channel is separate from test
 coverage: physical acceptance remains incomplete as documented below.
 
 Repository: https://github.com/arizzi74/Smart-Stage
-Release: https://github.com/arizzi74/Smart-Stage/releases/tag/v2.1.6
+Release: https://github.com/arizzi74/Smart-Stage/releases/tag/v2.1.8
 
 ## Implemented
 

@@ -1,6 +1,6 @@
 # Release verification
 
-Release channel: **v2.1.6 stable**. Physical/clean-machine acceptance is still
+Release channel: **v2.1.8 stable**. Physical/clean-machine acceptance is still
 incomplete. CI executes real native APIs but cannot verify what a human sees or
 hears on event hardware. Stable publication does not mark these open checks passed.
 
