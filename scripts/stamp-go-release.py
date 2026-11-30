@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 
 
@@ -24,4 +25,6 @@ if (Path(tool).stem == "link" and "-importcfg" in arguments
         sys.exit("Expected one Smart Stage main module in the Go linker configuration")
     config.write_bytes(stamped)
 
+if os.name == "nt":
+    sys.exit(subprocess.call([tool, *arguments]))
 os.execv(tool, [tool, *arguments])

@@ -52,7 +52,10 @@ for command in "${commands[@]}"; do
       echo "The Smart Stage release tag must match the checked-out commit." >&2
       exit 1
     fi
-    go_flags+=(-toolexec "python3 \"$PWD/scripts/stamp-go-release.py\"")
+    # Go launches Python directly, so Git Bash's /d/... path won't work
+    # on Windows. Resolve the script using the same Python as the wrapper.
+    stamp_script=$(python3 -c 'from pathlib import Path; print(Path("scripts/stamp-go-release.py").resolve().as_posix())')
+    go_flags+=(-toolexec "python3 \"$stamp_script\"")
   fi
   SMARTSTAGE_BUILD_RELEASE_TAG="$build_version" go build "${go_flags[@]}" \
     -ldflags "$flags" -o "$artifact" "./cmd/$command"
