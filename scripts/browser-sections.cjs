@@ -106,11 +106,22 @@ module.exports = async function sectionsUI({ admin, page, state, config, broadca
     });
     assert.match(invalid, /refer to a section/); assert.equal(config.playlistRevision, beforeInvalid, 'invalid references cannot partly save a section move');
 
+    // Keep a deliberate height difference after the compact ribbon gives the
+    // cue grid more room. Leave the short and empty sections as they are.
+    await admin.evaluate(async () => {
+      const cues = cueEdits();
+      const mainCue = cues.find(cue => cue.sectionId === 'main');
+      cues.push({...mainCue, id: '', label: 'Long section extra cue'});
+      acceptPlaylist(await api('PUT', '/api/playlist', {expectedRevision: playlist.playlistRevision, cues}));
+      await refreshState();
+    });
+    await page.waitForFunction(() => state.cues.some(cue => cue.label === 'Long section extra cue'));
     await page.waitForFunction(() => document.querySelectorAll('#remote-section-tabs [role=tab]').length === 3);
     await tab('main').tap(); await selected('main'); await page.evaluate(() => scrollTo(0, 0));
     const layout = await page.evaluate(() => {
-      const tabs = document.getElementById('remote-section-tabs').getBoundingClientRect(), actions = document.querySelector('.transport-actions').getBoundingClientRect(), grid = document.getElementById('cue-grid').getBoundingClientRect();
-      return { tabsBelowControls: tabs.top >= actions.bottom - 1, gridBelowTabs: grid.top >= tabs.bottom - 1 };
+      const tabs = document.getElementById('remote-section-tabs').getBoundingClientRect(), grid = document.getElementById('cue-grid').getBoundingClientRect();
+      const controlsBottom = Math.max(...['stop', 'transport-tools'].map(id => document.getElementById(id).getBoundingClientRect().bottom));
+      return { tabsBelowControls: tabs.top >= controlsBottom - 1, gridBelowTabs: grid.top >= tabs.bottom - 1 };
     });
     assert(layout.tabsBelowControls && layout.gridBelowTabs, 'remote tabs sit beneath transport controls and above cue buttons');
     assert.equal(await page.locator('#cue-grid [data-cue-id="cue-0"]').count(), 0, 'the active cue may remain selected on another tab');

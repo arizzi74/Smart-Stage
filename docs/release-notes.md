@@ -1,7 +1,6 @@
-Smart Stage v2.1.6 brings the full-screen remote and DMXino lighting controls to Apple Silicon, Intel Macs, and Windows on ARM64 and Intel/AMD64.
+Smart Stage v2.1.7 gives the remote more room for cue buttons on tablets.
 
-- Tap **Full screen** in a supported browser, including Chrome on Android tablets. Tap **Exit full screen** to return to the browser view.
-- Over HTTPS, the remote asks the browser to keep the screen awake while full screen is active. Exiting releases that wake lock unless **Keep awake** was already enabled.
-- Use **DMX Fixture** to control DMXino lighting, build timed scenes, and assign lighting cues to playlist items. Show and arrange lighting buttons on the remote from **Remote control** in Admin.
+- The top ribbon is shorter in portrait and landscape. **Stage**, **Disconnect**, **Keep awake**, and **Full screen** sit side by side on tablet screens.
+- **STOP** stays prominent on the right, with master volume and playlist tabs accessible in the ribbon.
 
 Quit and reopen Smart Stage to install the update before playback. Refresh the remote afterward.

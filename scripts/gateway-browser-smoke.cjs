@@ -190,6 +190,38 @@ const path = require('node:path');
     assert.equal(await page.evaluate(() => window.__wakeReleases), 1);
     assert.equal(await page.locator('#keep-awake-status').textContent(), 'On');
     assert.equal(mutations.some(m => m.path.endsWith('/api/emergency-stop')), false);
+    for (const language of ['en', 'it']) {
+      await page.locator('#language-mode').selectOption(language);
+      for (const [width, height, maxRibbon] of [[600, 960, 155], [960, 600, 115]]) {
+        await page.setViewportSize({width, height});
+        await fullscreen.tap();
+        await page.waitForFunction(() => document.fullscreenElement === document.documentElement);
+        const layout = await page.evaluate(() => {
+          const ribbon = document.querySelector('.transport').getBoundingClientRect();
+          const controls = ['remote-stage', 'logout', 'keep-awake', 'remote-fullscreen']
+            .map(id => document.getElementById(id).getBoundingClientRect());
+          const stop = document.getElementById('stop').getBoundingClientRect();
+          return {
+            ribbonHeight: ribbon.height,
+            overflow: document.documentElement.scrollWidth > innerWidth,
+            controls: controls.map(box => [box.left, box.right, box.y + box.height / 2]),
+            stop: [stop.left, stop.right, stop.bottom]
+          };
+        });
+        const description = `${language} tablet ${width}×${height}`;
+        assert(!layout.overflow && layout.ribbonHeight <= maxRibbon, `${description} ribbon: ${JSON.stringify(layout)}`);
+        assert(layout.controls.every(([left, right, center], index) =>
+          left >= 0 && right <= width && Math.abs(center - layout.controls[0][2]) <= 1
+          && (index === 0 || left >= layout.controls[index - 1][1])),
+        `${description} horizontally arranged controls: ${JSON.stringify(layout.controls)}`);
+        assert(layout.stop[0] > width / 2 && layout.stop[1] <= width && layout.stop[2] <= layout.ribbonHeight,
+          `${description} STOP remains visible on the right`);
+        await fullscreen.tap();
+        await page.waitForFunction(() => !document.fullscreenElement);
+      }
+    }
+    await page.locator('#language-mode').selectOption('system');
+    await page.setViewportSize({width: 390, height: 844});
     const beforeStop = await page.evaluate(() => window.__gatewaySSEStates.at(-1).stopEpoch);
     const stop = page.waitForResponse(response => response.url().endsWith('/api/stop'));
     await page.locator('#stop').click();
