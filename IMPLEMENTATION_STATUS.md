@@ -1,11 +1,11 @@
 # Smart Stage implementation status
 
-The desktop application and Linux gateway are released as **Smart Stage 1.9.2**.
+The desktop application and Linux gateway are released as **Smart Stage 2.1.6**.
 The release channel is separate from test
 coverage: physical acceptance remains incomplete as documented below.
 
 Repository: https://github.com/arizzi74/Smart-Stage
-Release: https://github.com/arizzi74/Smart-Stage/releases/tag/v1.9.2
+Release: https://github.com/arizzi74/Smart-Stage/releases/tag/v2.1.6
 
 ## Implemented
 
@@ -234,7 +234,7 @@ passed on attempt 1. All six browser reports against native hosts pass the new
 scroll scenario, including both Mac WebKit reports. Sixteen artifact archives,
 four actual startup updates, six installer reports and ten installed-byte
 matches were verified. All 50 public digests, eight checksum pairs and website
-manifest pairs passed. Public installer defaults select 1.9.2; automatic
+manifest pairs passed. At release, public installers defaulted to 1.9.2. The
 pin-change workflows have a separate timestamped snapshot. Physical touch,
 output routing and clean-machine acceptance remain open. See the
 [v1.9.2 verification record](docs/verification/release-v1.9.2/README.md).

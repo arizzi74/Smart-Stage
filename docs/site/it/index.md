@@ -30,7 +30,7 @@ Preferisci scaricare un archivio? Estrai lo ZIP adatto al tuo computer e apri l'
 
 | Computer | Download |
 | --- | --- |
-| Mac — Apple Silicon | [ZIP dell’app v2.0.0 ARM64](https://github.com/arizzi74/Smart-Stage/releases/download/v2.0.0/smartstage-darwin-arm64.app.zip) |
+| Mac — Apple Silicon | [ZIP dell’app ARM64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-arm64.app.zip) |
 | Mac — Intel | [ZIP dell'app AMD64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-amd64.app.zip) |
 | Windows — ARM64 | [ZIP dell'eseguibile ARM64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-arm64.zip) |
 | Windows — Intel / AMD | [ZIP dell'eseguibile AMD64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-amd64.zip) |
@@ -48,7 +48,7 @@ Le immagini possono cambiare ciò che appare sullo schermo di scena mentre la mu
 
 ## Luci DMX
 
-Smart Stage v2.0.0 per Apple Silicon funziona con il [controller Wi-Fi DMX512 DMXino](https://github.com/arizzi74/DMXino). Apri **Controllo DMX** in Admin, collega il controller con l’indirizzo IP locale e il codice di associazione, poi usa **Importa configurazione DMX** per caricare la [configurazione Base](../samples/base.smartstage-dmx.json).
+Smart Stage funziona con il [controller Wi-Fi DMX512 DMXino](https://github.com/arizzi74/DMXino). Apri **Controllo DMX** in Admin, collega il controller con l’indirizzo IP locale e il codice di associazione, poi usa **Importa configurazione DMX** per caricare la [configurazione Base](../samples/base.smartstage-dmx.json).
 
 Assegna preset di singoli apparecchi o preset globali agli elementi della playlist, imposta durate separate per le dissolvenze dei canali Master nei preset globali e attiva **Mostra sezione DMX** per aggiungere al telecomando i pulsanti dei preset e **BLACK**.
 

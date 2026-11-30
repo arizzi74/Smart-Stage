@@ -1,6 +1,6 @@
 # Release verification
 
-Release channel: **v1.9.2 stable**. Physical/clean-machine acceptance is still
+Release channel: **v2.1.6 stable**. Physical/clean-machine acceptance is still
 incomplete. CI executes real native APIs but cannot verify what a human sees or
 hears on event hardware. Stable publication does not mark these open checks passed.
 
@@ -148,7 +148,7 @@ All 25 tagged jobs passed on attempt 1. All six native-host browser reports pass
 the new scroll checks, including both Mac WebKit reports; broader WebKit feature
 coverage remains explicitly limited. All 50 public digests, eight checksum pairs,
 six manifest pairs, sixteen report archives, four startup updates and six
-installer reports were verified. Public defaults select v1.9.2. The separate
+installer reports were verified. Public installers defaulted to v1.9.2 at release. The separate
 default-pin workflow snapshot does not claim unfinished checks passed. See the
 [verification record](verification/release-v1.9.2/README.md); physical output and
 clean-machine acceptance remain open.

@@ -30,7 +30,7 @@ Prefer a ZIP? Download, extract and open the app. See the [manual installation n
 
 | Mac | Windows |
 | --- | --- |
-| [Apple Silicon v2.0.0](https://github.com/arizzi74/Smart-Stage/releases/download/v2.0.0/smartstage-darwin-arm64.app.zip) | [ARM64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-arm64.zip) |
+| [Apple Silicon](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-arm64.app.zip) | [ARM64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-arm64.zip) |
 | [Intel](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-amd64.app.zip) | [Intel / AMD64](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-amd64.zip) |
 
 ## Start a show
@@ -44,7 +44,7 @@ Cloudflare is the default when no gateway is configured: no account or server is
 
 ## DMX lighting
 
-Smart Stage v2.0.0 for Apple Silicon controls a [DMXino](https://github.com/arizzi74/DMXino) Wi-Fi DMX512 controller. Open **DMX Fixture** in Admin and pair using the controller’s local IP address and pairing code.
+Smart Stage controls a [DMXino](https://github.com/arizzi74/DMXino) Wi-Fi DMX512 controller. Open **DMX Fixture** in Admin and pair using the controller’s local IP address and pairing code.
 
 Use **Import DMX configuration** to load [base.smartstage-dmx.json](samples/base.smartstage-dmx.json). The sample has three fixture patches starting at channels 1, 9 and 17. Match the addresses and fader assignments to your fixtures.
 

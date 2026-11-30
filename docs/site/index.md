@@ -30,7 +30,7 @@ Prefer a download? Extract the ZIP for your computer and open the app:
 
 | Computer | Download |
 | --- | --- |
-| Mac — Apple Silicon | [v2.0.0 ARM64 app ZIP](https://github.com/arizzi74/Smart-Stage/releases/download/v2.0.0/smartstage-darwin-arm64.app.zip) |
+| Mac — Apple Silicon | [ARM64 app ZIP](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-arm64.app.zip) |
 | Mac — Intel | [AMD64 app ZIP](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-darwin-amd64.app.zip) |
 | Windows — ARM64 | [ARM64 executable ZIP](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-arm64.zip) |
 | Windows — Intel / AMD | [AMD64 executable ZIP](https://github.com/arizzi74/Smart-Stage/releases/latest/download/smartstage-windows-amd64.zip) |
@@ -48,7 +48,7 @@ Images can change the stage picture while music keeps playing. **Stage on/off** 
 
 ## DMX lighting
 
-Smart Stage v2.0.0 for Apple Silicon works with the [DMXino Wi-Fi DMX512 controller](https://github.com/arizzi74/DMXino). In Admin, open **DMX Fixture**, connect with the controller’s local IP address and pairing code, and use **Import DMX configuration** to load the [Base configuration](samples/base.smartstage-dmx.json).
+Smart Stage works with the [DMXino Wi-Fi DMX512 controller](https://github.com/arizzi74/DMXino). In Admin, open **DMX Fixture**, connect with the controller’s local IP address and pairing code, and use **Import DMX configuration** to load the [Base configuration](samples/base.smartstage-dmx.json).
 
 Assign fixture and global presets to playlist cues, set separate Master fade durations for global presets, and turn on **Show DMX Section** to add preset buttons and **BLACK** to the remote.
 
