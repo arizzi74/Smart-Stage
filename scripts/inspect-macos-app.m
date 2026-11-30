@@ -2,6 +2,7 @@
 // This external observer needs neither Accessibility permission nor app hooks.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,9 @@ int main(int argc, const char *argv[]) {
                           [NSString stringWithUTF8String:argv[2]]];
         NSData *actual = renderIcon(app.icon);
         NSData *expected = renderIcon(source);
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        NSData *bundleIcon = renderIcon([workspace iconForFile:app.bundleURL.path]);
+        NSData *genericIcon = renderIcon([workspace iconForContentType:UTTypeApplicationBundle]);
         // Window IDs, owner IDs and bounds are public WindowServer metadata.
         // Titles can be redacted without screen-recording permission, so tests
         // identify the app's visible normal windows by PID/layer/bounds.
@@ -70,7 +74,9 @@ int main(int argc, const char *argv[]) {
             @"finishedLaunching": @(app.finishedLaunching),
             @"visibleNormalWindows": normalWindows,
             @"runtimeIconRGBA": [actual base64EncodedStringWithOptions:0] ?: @"",
-            @"sourceIconRGBA": [expected base64EncodedStringWithOptions:0] ?: @""
+            @"sourceIconRGBA": [expected base64EncodedStringWithOptions:0] ?: @"",
+            @"bundleIconRGBA": [bundleIcon base64EncodedStringWithOptions:0] ?: @"",
+            @"genericIconRGBA": [genericIcon base64EncodedStringWithOptions:0] ?: @""
         };
         NSError *error = nil;
         NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:&error];

@@ -16,6 +16,10 @@ LOG_PATH = Path.home() / "Library/Logs/Smart Stage/smartstage.log"
 BUNDLE_ID = "com.github.arizzi74.smartstage"
 
 
+def icon_difference(first, second):
+    return sum(abs(a - b) for a, b in zip(first, second)) / len(first)
+
+
 def terminal_pids():
     result = subprocess.run(["/usr/bin/pgrep", "-x", "Terminal"],
                             text=True, capture_output=True, timeout=10)
@@ -48,7 +52,7 @@ def dock_app_checks(bundle, pid):
         helper = Path(temporary) / "inspect-macos-app"
         subprocess.run(["/usr/bin/clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror",
                         "-mmacosx-version-min=12.0", "-framework", "AppKit",
-                        "-framework", "CoreGraphics", str(source),
+                        "-framework", "CoreGraphics", "-framework", "UniformTypeIdentifiers", str(source),
                         "-o", str(helper)], check=True, capture_output=True, text=True, timeout=90)
         deadline = time.monotonic() + 15
         observation = None
@@ -73,17 +77,27 @@ def dock_app_checks(bundle, pid):
         f"Running app points to another bundle: observed={observation['bundlePath']!r}, expected={str(bundle)!r}")
     actual = base64.b64decode(observation.pop("runtimeIconRGBA"), validate=True)
     expected = base64.b64decode(observation.pop("sourceIconRGBA"), validate=True)
-    assert len(actual) == len(expected) == 128 * 128 * 4, "Runtime icon must render as 128-pixel RGBA"
+    styled = base64.b64decode(observation.pop("bundleIconRGBA"), validate=True)
+    generic = base64.b64decode(observation.pop("genericIconRGBA"), validate=True)
+    assert len(actual) == len(expected) == len(styled) == len(generic) == 128 * 128 * 4, (
+        "Icons must render as 128-pixel RGBA")
     assert sum(alpha > 127 for alpha in expected[3::4]) > 128 * 128 // 4, "Source icon is unexpectedly empty"
-    difference = sum(abs(a - b) for a, b in zip(actual, expected)) / len(actual)
-    # Both images go through the same AppKit renderer. Permit small color-space
-    # or cached representation differences, while rejecting a blank/generic icon.
-    assert difference <= 5.0, f"Runtime Dock icon does not match Smart Stage artwork (mean channel difference {difference:.3f}/255)"
+    assert sum(alpha > 127 for alpha in actual[3::4]) > 128 * 128 // 4, "Runtime icon is unexpectedly empty"
+    difference = icon_difference(actual, expected)
+    styled_difference = icon_difference(actual, styled)
+    generic_difference = icon_difference(actual, generic)
+    # macOS can style the running icon. Compare against both the bundled
+    # artwork and the system-rendered bundle icon, and reject the generic one.
+    assert generic_difference > 5.0 and min(difference, styled_difference) <= 5.0, (
+        f"Runtime Dock icon does not match Smart Stage artwork "
+        f"(source {difference:.3f}, system {styled_difference:.3f}, generic {generic_difference:.3f}/255)")
     return {"runtimeAppObservedByNSRunningApplication": True,
             "runtimeActivationPolicyRegular": True, "runtimeAppEligibleForDock": True,
             "runtimeBundleIdentityMatched": True, "runtimeBundleFilesystemIdentityMatched": True,
             "runtimeIconMatchesBundledArtwork": True,
             "runtimeIconMeanAbsoluteChannelDifference": round(difference, 6),
+            "runtimeIconMeanDifferenceFromStyledBundle": round(styled_difference, 6),
+            "runtimeIconMeanDifferenceFromGenericApp": round(generic_difference, 6),
             "runtimeIconRenderedRGBA128SHA256": hashlib.sha256(actual).hexdigest(),
             "sourceIconRenderedRGBA128SHA256": hashlib.sha256(expected).hexdigest(),
             "runningApplication": observation}
