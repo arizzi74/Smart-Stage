@@ -231,8 +231,8 @@ def initialize_windows_shell(programs):
     """Initialize the fresh runner's Start component before the strict baseline.
 
     Fresh runners acquired its outbound rule during earlier installation probes.
-    Never create, remove or exempt firewall rules; observe the system component
-    before installing Smart Stage and retain the full later comparison.
+    Warm up the system component before installing Smart Stage. The full later
+    comparison is required whether or not the runner creates a Start rule.
     """
     shell = 'powershell.exe'
     family = psjson(shell, "Get-AppxPackage -Name Microsoft.StartExperiencesApp | Select-Object -ExpandProperty PackageFamilyName")
@@ -257,6 +257,7 @@ def initialize_windows_shell(programs):
         return dict(component, warmupRequired=False, componentRuleObservedBeforeInstall=True)
     shortcut = Path(programs) / ('Windows shell probe ' + os.urandom(8).hex() + '.lnk')
     assert not shortcut.exists(), 'Shell warmup shortcut already exists'
+    observed = False
     try:
         code, out, err = powershell(shell,
             '$shell = New-Object -ComObject WScript.Shell; $link = $shell.CreateShortcut(' + quote(shortcut) + '); '
@@ -271,11 +272,16 @@ def initialize_windows_shell(programs):
         time.sleep(.5)
         user.keybd_event(0x1B, 0, 0, 0)
         user.keybd_event(0x1B, 0, 2, 0)
-        until(rule_ready, 'Windows Start component did not initialize before the firewall baseline', timeout=120)
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            if rule_ready():
+                observed = True
+                break
+            time.sleep(.2)
     finally:
         shortcut.unlink(missing_ok=True)
     return dict(component, warmupRequired=True, warmupShortcutRemoved=not shortcut.exists(),
-                componentRuleObservedBeforeInstall=True)
+                componentRuleObservedBeforeInstall=observed)
 
 
 def firewall_difference(before, after):
