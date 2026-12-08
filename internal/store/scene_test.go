@@ -41,7 +41,7 @@ func TestLegacyShowDefaultsAndSceneSettingsPersistWithoutRewritingOnRead(t *test
 	if err != nil || !bytes.Equal(unchanged, original) {
 		t.Fatal("reading a legacy show rewrote its saved bytes")
 	}
-	config.Stage = model.StageSettings{BackgroundCueID: "image", BackgroundAudio: true, AudioFadeEnabled: true, VisualFadeEnabled: false, AudioFadeSeconds: 1.7, VisualFadeSeconds: 4.2, ToggleAudio: true}
+	config.Stage = model.StageSettings{BackgroundCueID: "image", BackgroundAudio: true, AudioFadeEnabled: true, VisualFadeEnabled: false, AudioFadeSeconds: 1.7, VisualFadeSeconds: 4.2, FadeOutSeconds: 2.45, FadeOutVideo: true, ToggleAudio: true}
 	config.Cues[0].Hidden, config.Cues[0].Background = true, true
 	config.PlaylistRevision++
 	if err := storage.Save(config); err != nil {
@@ -129,6 +129,7 @@ func TestInvalidStoredSceneFieldsRetainOriginalBytes(t *testing.T) {
 		{"zero fade", func(c map[string]any) { c["stage"].(map[string]any)["fadeSeconds"] = 0 }},
 		{"zero audio fade", func(c map[string]any) { c["stage"].(map[string]any)["audioFadeSeconds"] = 0 }},
 		{"zero visual fade", func(c map[string]any) { c["stage"].(map[string]any)["visualFadeSeconds"] = 0 }},
+		{"zero Fade button duration", func(c map[string]any) { c["stage"].(map[string]any)["fadeOutSeconds"] = 0 }},
 		{"null stage", func(c map[string]any) { c["stage"] = nil }},
 		{"dangling background", func(c map[string]any) { c["stage"].(map[string]any)["backgroundCueId"] = "missing" }},
 		{"unknown stage option", func(c map[string]any) { c["stage"].(map[string]any)["script"] = "unexpected" }},

@@ -121,6 +121,8 @@ type StageSettings struct {
 	AudioFadeSeconds  float64   `json:"audioFadeSeconds"`
 	VisualFadeEnabled bool      `json:"visualFadeEnabled"`
 	VisualFadeSeconds float64   `json:"visualFadeSeconds"`
+	FadeOutSeconds    float64   `json:"fadeOutSeconds,omitempty"`
+	FadeOutVideo      bool      `json:"fadeOutVideo,omitempty"`
 	ToggleAudio       bool      `json:"toggleAudio"` // Legacy stored preference; foreground buttons always pause/resume.
 }
 
@@ -165,6 +167,8 @@ func (s *StageSettings) UnmarshalJSON(data []byte) error {
 		AudioFadeSeconds  stageField[float64]   `json:"audioFadeSeconds"`
 		VisualFadeEnabled stageField[bool]      `json:"visualFadeEnabled"`
 		VisualFadeSeconds stageField[float64]   `json:"visualFadeSeconds"`
+		FadeOutSeconds    stageField[float64]   `json:"fadeOutSeconds"`
+		FadeOutVideo      stageField[bool]      `json:"fadeOutVideo"`
 		ToggleAudio       stageField[bool]      `json:"toggleAudio"`
 		FadeEnabled       stageField[bool]      `json:"fadeEnabled"`
 		FadeSeconds       stageField[float64]   `json:"fadeSeconds"`
@@ -181,6 +185,9 @@ func (s *StageSettings) UnmarshalJSON(data []byte) error {
 	if wire.FadeSeconds.present && !validFadeSeconds(wire.FadeSeconds.value) {
 		return errors.New("legacy fade duration must be between 0.1 and 30 seconds")
 	}
+	if wire.FadeOutSeconds.present && !validFadeSeconds(wire.FadeOutSeconds.value) {
+		return errors.New("Fade duration must be between 0.1 and 30 seconds")
+	}
 	*s = StageSettings{
 		BackgroundCueID: wire.BackgroundCueID.or(s.BackgroundCueID), BackgroundAudio: wire.BackgroundAudio.or(s.BackgroundAudio),
 		BackgroundDMX:     wire.BackgroundDMX.or(s.BackgroundDMX),
@@ -188,6 +195,8 @@ func (s *StageSettings) UnmarshalJSON(data []byte) error {
 		AudioFadeSeconds:  wire.AudioFadeSeconds.or(wire.FadeSeconds.or(s.AudioFadeSeconds)),
 		VisualFadeEnabled: wire.VisualFadeEnabled.or(wire.FadeEnabled.or(s.VisualFadeEnabled)),
 		VisualFadeSeconds: wire.VisualFadeSeconds.or(wire.FadeSeconds.or(s.VisualFadeSeconds)),
+		FadeOutSeconds:    wire.FadeOutSeconds.or(s.FadeOutSeconds),
+		FadeOutVideo:      wire.FadeOutVideo.or(s.FadeOutVideo),
 		ToggleAudio:       wire.ToggleAudio.or(s.ToggleAudio),
 	}
 	return nil
@@ -198,7 +207,15 @@ func validFadeSeconds(seconds float64) bool {
 }
 
 func (s StageSettings) Valid() bool {
-	return len(s.BackgroundCueID) <= 128 && s.BackgroundDMX.Valid() && validFadeSeconds(s.AudioFadeSeconds) && validFadeSeconds(s.VisualFadeSeconds)
+	return len(s.BackgroundCueID) <= 128 && s.BackgroundDMX.Valid() && validFadeSeconds(s.AudioFadeSeconds) && validFadeSeconds(s.VisualFadeSeconds) &&
+		(s.FadeOutSeconds == 0 || validFadeSeconds(s.FadeOutSeconds))
+}
+
+func (s StageSettings) FadeButtonSeconds() float64 {
+	if s.FadeOutSeconds == 0 {
+		return 1
+	}
+	return s.FadeOutSeconds
 }
 
 type Config struct {

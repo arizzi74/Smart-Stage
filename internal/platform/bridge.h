@@ -31,12 +31,12 @@ typedef struct {
     uint64_t revision, generation, foreground_id;
     uint64_t transport_revision, seek_revision;
     const char *foreground_path, *foreground_kind, *image_path;
-    const char *background_path, *background_kind, *audio, *display;
+    const char *background_path, *background_kind, *audio, *display, *background_audio_id;
     int foreground_has_audio, background_audio, stage_enabled, hard_stop;
     int foreground_paused;
     double audio_fade_seconds, visual_fade_seconds, seek_seconds;
     double master_volume, foreground_volume, background_volume;
-    int foreground_muted;
+    int foreground_muted, video_blackout;
     const ss_audio_layer *audio_layers;
     uint32_t audio_layer_count;
 } ss_scene_request;

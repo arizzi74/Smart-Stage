@@ -25,6 +25,7 @@ static void probeApplyFades(uint64_t revision, uint64_t foregroundID, NSString *
     // dominance here, including its follow-up scene after a natural end.
     request.background_audio = backgroundAudio && (!request.foreground_has_audio || foregroundID == sceneEndedForegroundID);
     request.audio = audio.UTF8String; request.display = display.UTF8String;
+    request.background_audio_id = audio.UTF8String;
     request.stage_enabled = stage; request.audio_fade_seconds = audioFade;
     request.visual_fade_seconds = visualFade; request.hard_stop = hard;
     request.foreground_paused = probePaused; request.transport_revision = probeTransportRevision;
@@ -852,10 +853,28 @@ int main(void) {
                         visualOverlap = YES;
                     }
                     if (sceneForeground.started && sceneVisualCurrent == sceneImage && !sceneVisualTimer) {
-                        if (!visualOverlap || sceneBackground != originalBackground || originalBackground.disposed || originalBackground.player.rate <= 0) {
-                            fprintf(stderr, "Visual-only image transition replaced or stopped its independent background\n"); ss_quit(); return;
+                        if (!visualOverlap || sceneBackground != originalBackground || originalBackground.disposed) {
+                            fprintf(stderr, "Visual-only image transition replaced its independent background\n"); ss_quit(); return;
                         }
                         [observations addObject:@{@"backgroundSoundtrackCutsImmediatelyWhileVisualFadeContinues":@YES}];
+                        before = seconds(originalBackground.player.currentTime);
+                        phase = 75; phaseBegan = now;
+                    }
+                } else if (phase == 75 && now - phaseBegan > .2) {
+                    if (sceneBackground != originalBackground || originalBackground.player.rate != 0 ||
+                        fabs(seconds(originalBackground.player.currentTime) - before) > .05) {
+                        fprintf(stderr, "Covered background did not retain its position\n"); ss_quit(); return;
+                    }
+                    probeApplyFades(77, 0, nil, nil, background, @"video", YES, audio, display, YES, 0, 0, NO);
+                    phase = 76; phaseBegan = now;
+                } else if (phase == 76 && appliedSceneRevision == 77 && sceneBackground.player.rate > 0 && sceneVisualCurrent == sceneBackground) {
+                    double advance = seconds(sceneBackground.player.currentTime) - before;
+                    if (advance < -.05) advance += seconds(sceneBackground.item.duration);
+                    if (advance > .12) {
+                        if (sceneBackground != originalBackground || advance > .8) {
+                            fprintf(stderr, "STOP did not resume the retained background player and clock\n"); ss_quit(); return;
+                        }
+                        [observations addObject:@{@"stopResumesRetainedBackgroundPosition":@YES}];
                         passed = YES;
                         dispatch_source_cancel(timer);
                         NSData *jsonData = [NSJSONSerialization dataWithJSONObject:@{@"status":@"passed",@"observations":observations,

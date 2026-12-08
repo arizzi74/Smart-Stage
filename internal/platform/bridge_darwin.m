@@ -1111,7 +1111,7 @@ static _Atomic(uint64_t) requestedSceneRevision;
 static _Atomic(bool) sceneEmergencyPending;
 static uint64_t appliedSceneRevision, sceneGeneration, sceneEndedForegroundID, sceneFailedForegroundID, sceneTransportRevision;
 static NSString *sceneForegroundFailure;
-static BOOL sceneBackgroundAudio, sceneForegroundMuted, sceneStoppedPending, sceneApplying;
+static BOOL sceneBackgroundAudio, sceneForegroundMuted, sceneStoppedPending, sceneApplying, sceneVideoBlackout;
 static double sceneAudioFadeSeconds, sceneVisualFadeSeconds, sceneFadeStarted, sceneFadeDuration;
 static float sceneMasterVolume = 1;
 static dispatch_source_t sceneFadeTimer;
@@ -1237,6 +1237,21 @@ static void clearSceneVisuals(void) {
 static void cancelSceneFade(void) {
     if (sceneFadeTimer) { dispatch_source_cancel(sceneFadeTimer); sceneFadeTimer = nil; }
 }
+static BOOL sceneBackgroundShouldPlay(void) {
+    if (!sceneBackground || !stageEnabled) return NO;
+    BOOL uncovered = !sceneVideoBlackout && (!sceneImage || sceneImage.pendingError.length) &&
+        (!sceneForeground.video || sceneForeground.ended);
+    return uncovered || sceneVisualCurrent == sceneBackground || sceneVisualOutgoing == sceneBackground ||
+        sceneBackgroundAudio || audibleScenePlayer(sceneBackground);
+}
+static void updateSceneBackgroundPlayback(void) {
+    if (!sceneBackground.started) return;
+    if (sceneBackgroundShouldPlay()) {
+        if (sceneBackground.player.timeControlStatus == AVPlayerTimeControlStatusPaused) [sceneBackground.player play];
+    } else if (sceneBackground.player.timeControlStatus != AVPlayerTimeControlStatusPaused) {
+        [sceneBackground.player pause];
+    }
+}
 static void completeSceneFade(void) {
     cancelSceneFade();
     if (sceneRetiring && sceneRetiring.fadeGain <= 0.001f) {
@@ -1245,6 +1260,7 @@ static void completeSceneFade(void) {
     for (SSScenePlayer *old in [sceneRetiringAudioLayers copy]) if (old.fadeGain <= 0.001f) {
         [sceneRetiringAudioLayers removeObject:old]; releaseSceneOwner(old);
     }
+    updateSceneBackgroundPlayback();
     if (sceneStoppedPending && !sceneForeground && !sceneAudioLayers.count &&
         !audibleScenePlayer(sceneRetiring) && !sceneRetiringAudioLayers.count && currentScene()) {
         sceneStoppedPending = NO;
@@ -1370,20 +1386,23 @@ static void completeSceneVisuals(void) {
     sceneVisualLayer(outgoing).hidden = YES;
     releaseSceneOwner(outgoing);
     paintSceneVisuals(1);
+    updateSceneBackgroundPlayback();
 }
 static void renderScene(void) {
     if (!currentScene() || sceneApplying) return;
     if (!stageEnabled) { clearSceneVisuals(); blackout(); return; }
     id visible = nil;
     BOOL waiting = NO;
-    if (sceneImage && !sceneImage.pendingError.length) {
-        if (sceneImage.layer.contents) visible = sceneImage; else waiting = YES;
-    } else if (sceneForeground.video && !sceneForeground.ended) {
-        if (sceneForeground.layer.readyForDisplay) visible = sceneForeground; else waiting = YES;
-    } else if (sceneBackgroundImage && !sceneBackgroundImage.pendingError.length) {
-        if (sceneBackgroundImage.layer.contents) visible = sceneBackgroundImage; else waiting = YES;
-    } else if (sceneBackground) {
-        if (sceneBackground.layer.readyForDisplay) visible = sceneBackground; else waiting = YES;
+    if (!sceneVideoBlackout) {
+        if (sceneImage && !sceneImage.pendingError.length) {
+            if (sceneImage.layer.contents) visible = sceneImage; else waiting = YES;
+        } else if (sceneForeground.video && !sceneForeground.ended) {
+            if (sceneForeground.layer.readyForDisplay) visible = sceneForeground; else waiting = YES;
+        } else if (sceneBackgroundImage && !sceneBackgroundImage.pendingError.length) {
+            if (sceneBackgroundImage.layer.contents) visible = sceneBackgroundImage; else waiting = YES;
+        } else if (sceneBackground) {
+            if (sceneBackground.layer.readyForDisplay) visible = sceneBackground; else waiting = YES;
+        }
     }
     // Keep the currently displayed frame/video while its replacement decodes;
     // a temporary background/black flash is not a scene transition.
@@ -1527,7 +1546,8 @@ static BOOL finishScenePlayer(SSScenePlayer *source) {
         if (source.background && [scenePlayers() containsObject:source]) {
             [source.player seekToTime:kCMTimeZero toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
                 onMain(^{ SSScenePlayer *loop = weakSelf;
-                    if (finished && loop && !loop.disposed && stageEnabled && currentScene()) [loop.player play];
+                    if (finished && loop && !loop.disposed && stageEnabled && currentScene() &&
+                        (loop != sceneBackground || sceneBackgroundShouldPlay())) [loop.player play];
                 });
             }];
         } else if (activeScenePlayer(source)) {
@@ -1555,7 +1575,7 @@ static BOOL finishScenePlayer(SSScenePlayer *source) {
         scenePlayerFailed(self, self.item.error.localizedDescription ?: @"Native decoder could not prepare this file"); return;
     }
     if (self.item.status != AVPlayerItemStatusReadyToPlay) return;
-    if (self.background && !stageEnabled) return;
+    if (self == sceneBackground && !sceneBackgroundShouldPlay()) return;
     if (activeScenePlayer(self) && self.seekRevision != self.completedSeekRevision) {
         if (!self.seeking) {
             double duration = seconds(self.item.duration);
@@ -1612,7 +1632,8 @@ static BOOL finishScenePlayer(SSScenePlayer *source) {
         renderScene(); mixScene(); return;
     }
     if (activeScenePlayer(self) && self.started && self.player.rate == 0 && finishScenePlayer(self)) return;
-    if (!self.ended && (!self.started || (activeScenePlayer(self) && self.player.rate == 0))) {
+    if (!self.ended && (!self.started || (activeScenePlayer(self) && self.player.rate == 0) ||
+        (self == sceneBackground && self.player.timeControlStatus == AVPlayerTimeControlStatusPaused))) {
         self.player.muted = self.silenced; [self.player play];
     }
     if (self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying) {
@@ -1794,13 +1815,13 @@ static SSScenePlayer *newScenePlayer(uint64_t identifier, NSString *path, NSStri
 }
 static void applyScene(uint64_t revision, uint64_t generation, uint64_t foregroundID, NSString *foregroundPath,
     NSString *foregroundKind, BOOL foregroundAudio, NSString *imagePath, NSString *backgroundPath,
-    NSString *backgroundKind, BOOL backgroundAudio, NSString *audio, NSString *display, BOOL stage,
+    NSString *backgroundKind, BOOL backgroundAudio, NSString *audio, NSString *backgroundAudioID, NSString *display, BOOL stage, BOOL videoBlackout,
     double audioFade, double visualFade, BOOL hardStop, BOOL paused, uint64_t transportRevision, uint64_t seekRevision, double seekSeconds,
     double masterVolume, double foregroundVolume, double backgroundVolume, BOOL foregroundMuted, NSArray<NSDictionary *> *audioLayers) {
     if (revision != atomic_load(&requestedSceneRevision) || atomic_load(&shuttingDown) || atomic_load(&sceneEmergencyPending)) return;
     if (!sceneMode) { stopCurrent(); sceneMode = YES; }
     appliedSceneRevision = revision; sceneGeneration = generation; sceneTransportRevision = transportRevision;
-    sceneBackgroundAudio = backgroundAudio; sceneForegroundMuted = foregroundMuted;
+    sceneBackgroundAudio = backgroundAudio; sceneForegroundMuted = foregroundMuted; sceneVideoBlackout = videoBlackout;
     sceneMasterVolume = isfinite(masterVolume) ? MAX(0, MIN(1, masterVolume)) : 0;
     foregroundVolume = isfinite(foregroundVolume) ? MAX(0, MIN(1, foregroundVolume)) : 0;
     backgroundVolume = isfinite(backgroundVolume) ? MAX(0, MIN(1, backgroundVolume)) : 0;
@@ -1860,22 +1881,18 @@ static void applyScene(uint64_t revision, uint64_t generation, uint64_t foregrou
         if (![requestedIDs containsObject:identifier]) [sceneCompletedAudioLayers removeObjectForKey:identifier];
     for (SSScenePlayer *layer in newLayers) [layer prepare];
     BOOL backgroundVideo = [backgroundKind isEqualToString:@"video"] && backgroundPath.length;
-    BOOL sameBackground = sceneBackground && backgroundVideo && [backgroundPath isEqual:sceneBackground.path] && (!backgroundAudio || [audio isEqual:sceneBackground.audioID]);
+    BOOL sameBackground = sceneBackground && backgroundVideo && [backgroundPath isEqual:sceneBackground.path] && [backgroundAudioID isEqual:sceneBackground.audioID];
     if (!sameBackground) {
         SSScenePlayer *old = sceneBackground; sceneBackground = nil; retireScenePlayer(old);
         if (backgroundVideo) {
-            sceneBackground = newScenePlayer(0, backgroundPath, backgroundKind, audio, NO, YES, backgroundVolume);
+            sceneBackground = newScenePlayer(0, backgroundPath, backgroundKind, backgroundAudioID, NO, YES, backgroundVolume);
             [sceneBackground prepare];
         }
     }
     sceneBackground.trackVolume = backgroundVolume;
-    if (sceneBackground) {
-        if (!stage) {
-            setSceneGain(sceneBackground, 0); sceneBackground.fadeFrom = sceneBackground.fadeTo = 0;
-            sceneBackground.audioFadeDuration = 0; [sceneBackground.player pause];
-        }
-        else if (sceneBackground.started) [sceneBackground.player play];
-        else [sceneBackground ready];
+    if (sceneBackground && !stage) {
+        setSceneGain(sceneBackground, 0); sceneBackground.fadeFrom = sceneBackground.fadeTo = 0;
+        sceneBackground.audioFadeDuration = 0; [sceneBackground.player pause];
     }
     if (![sceneImage.path isEqual:imagePath]) {
         SSSceneImage *old = sceneImage; sceneImage = nil; releaseSceneOwner(old);
@@ -1926,9 +1943,9 @@ void ss_scene(const ss_scene_request *request) {
         NSString *(^copyUTF8)(const char *) = ^NSString *(const char *value) { return [NSString stringWithUTF8String:value ?: ""] ?: @""; };
         NSString *foreground = copyUTF8(request->foreground_path), *kind = copyUTF8(request->foreground_kind), *image = copyUTF8(request->image_path);
         NSString *background = copyUTF8(request->background_path), *backgroundKind = copyUTF8(request->background_kind);
-        NSString *audio = copyUTF8(request->audio), *display = copyUTF8(request->display);
+        NSString *audio = copyUTF8(request->audio), *backgroundAudioID = copyUTF8(request->background_audio_id), *display = copyUTF8(request->display);
         BOOL hasAudio = request->foreground_has_audio, backgroundAudio = request->background_audio;
-        BOOL stage = request->stage_enabled, hardStop = request->hard_stop;
+        BOOL stage = request->stage_enabled, hardStop = request->hard_stop, videoBlackout = request->video_blackout;
         BOOL paused = request->foreground_paused, foregroundMuted = request->foreground_muted;
         NSMutableArray<NSDictionary *> *audioLayers = [NSMutableArray array];
         uint32_t count = request->audio_layers ? MIN(request->audio_layer_count, 500u) : 0;
@@ -1947,7 +1964,7 @@ void ss_scene(const ss_scene_request *request) {
         atomic_store(&requestedSceneRevision, revision);
         atomic_store(&sceneEmergencyPending, false);
         latestCommand = [^{ applyScene(revision, generation, foregroundID, foreground, kind, hasAudio, image,
-            background, backgroundKind, backgroundAudio, audio, display, stage, audioFade, visualFade, hardStop,
+            background, backgroundKind, backgroundAudio, audio, backgroundAudioID, display, stage, videoBlackout, audioFade, visualFade, hardStop,
             paused, transportRevision, seekRevision, seekSeconds, masterVolume, foregroundVolume, backgroundVolume, foregroundMuted, audioLayers); } copy];
         BOOL wake = !commandScheduled; commandScheduled = YES;
         pthread_mutex_unlock(&commandMutex);

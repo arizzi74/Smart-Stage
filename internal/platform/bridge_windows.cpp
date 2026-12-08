@@ -509,8 +509,9 @@ struct AudioLayer {
 };
 struct Scene {
     uint64_t revision = 0, gen = 0, foregroundID = 0, transportRevision = 0, seekRevision = 0;
-    std::string foregroundPath, foregroundKind, imagePath, backgroundPath, backgroundKind, audio, display;
+    std::string foregroundPath, foregroundKind, imagePath, backgroundPath, backgroundKind, audio, backgroundAudioID, display;
     bool foregroundAudio = false, foregroundMuted = false, backgroundAudio = false, enabled = false, hardStop = false, foregroundPaused = false;
+    bool videoBlackout = false;
     double audioFade = 0, visualFade = 0, seekSeconds = 0;
     float masterVolume = 1, foregroundVolume = 1, backgroundVolume = 1;
     std::vector<AudioLayer> audioLayers;
@@ -809,6 +810,7 @@ void retireWithFade(std::unique_ptr<Playback> &p, double audioSeconds) {
 }
 Playback *requestedVisual(bool &pendingVisual) {
     pendingVisual = false;
+    if (scene.videoBlackout) return nullptr;
     if (!scene.imagePath.empty()) {
         if (sceneImage && sceneImage->path == scene.imagePath && !sceneImage->pixels.empty()) return sceneImage.get();
         if (failedImageToken != sceneTokens[3].load()) { pendingVisual = true; return nullptr; }
@@ -980,7 +982,7 @@ void clearScene(bool hide) {
 bool queueScene(int role, const std::string &path, bool image, bool video, bool mute, uint64_t gen, HWND target) {
     { std::lock_guard<std::mutex> lock(cleanupMutex);
       if (retired.size() >= 8) return false; }
-    Request r{Request::Play, gen, path, scene.audio, scene.display};
+    Request r{Request::Play, gen, path, role == 2 ? scene.backgroundAudioID : scene.audio, scene.display};
     r.sceneRole = role; r.token = ++nextSceneToken; r.image = image; r.video = video; r.muteTrack = mute; r.target = target;
     sceneTokens[role].store(r.token);
     { std::lock_guard<std::mutex> lock(workerMutex);
@@ -1146,8 +1148,7 @@ void processSceneCommand() {
         }
     }
     bool backgroundChanged = scene.backgroundPath != previous.backgroundPath || scene.backgroundKind != previous.backgroundKind ||
-        (scene.backgroundAudio && (scene.audio != previous.audio ||
-          (sceneBackground && (sceneBackground->audio != scene.audio || !sceneBackground->hasAudio))));
+        scene.backgroundAudioID != previous.backgroundAudioID;
     if (backgroundChanged || (!stageEnabled && sceneBackground)) {
         sceneTokens[2].store(++nextSceneToken);
         if (sceneBackground) retireWithFade(sceneBackground, scene.audioFade);
@@ -1156,7 +1157,7 @@ void processSceneCommand() {
         HWND target = availableSceneWindow(backgroundWindows);
         if (target) backgroundWindow = target;
         if ((!target && scene.backgroundKind == "video") ||
-            !queueScene(2, scene.backgroundPath, scene.backgroundKind == "image", scene.backgroundKind == "video", scene.audio.empty(), scene.gen, target)) {
+            !queueScene(2, scene.backgroundPath, scene.backgroundKind == "image", scene.backgroundKind == "video", scene.backgroundAudioID.empty(), scene.gen, target)) {
             failedBackgroundToken = sceneTokens[2].load();
             emitScene(scene.gen, "background-error", "Native background cleanup is busy; retry the background");
         }
@@ -1328,8 +1329,30 @@ void activateScenePlayback(Playback &p, bool incoming) {
         sceneVisuals();
     }
 }
+bool backgroundShouldPlay(const Playback &p) {
+    return stageEnabled && (scene.backgroundAudio || audible(&p) || p.token == visualTransition.shown || retainedVisual(&p));
+}
+void reconcileBackgroundTransport(Playback &p) {
+    if (p.sceneRole != 2 || !p.nativeStarted || p.loopPending || p.loopSeeking ||
+        p.transportOperation != Playback::TransportOperation::None || !playbackTokenCurrent(p)) return;
+    bool shouldPlay = backgroundShouldPlay(p);
+    if (shouldPlay && p.paused) {
+        PROPVARIANT position; PropVariantInit(&position); // VT_EMPTY resumes the paused clock.
+        check(p.session->Start(&GUID_NULL, &position), "Resume background video");
+        p.transportOperation = Playback::TransportOperation::Start;
+    } else if (!shouldPlay && !p.paused) {
+        DWORD capabilities = 0;
+        // A loop may reach its end between the capability check and Pause.
+        // Leave that session available for its pending end notification.
+        if (SUCCEEDED(p.session->GetSessionCapabilities(&capabilities)) && (capabilities & MFSESSIONCAP_PAUSE) &&
+            SUCCEEDED(p.session->Pause())) {
+            p.transportOperation = Playback::TransportOperation::Pause;
+        }
+    }
+}
 void restartSceneLoop(Playback &p) {
     if (!p.loopPending || !sceneCurrent() || !stageEnabled || p.token != sceneTokens[2].load()) return;
+    if (!backgroundShouldPlay(p)) return;
     PROPVARIANT start; PropVariantInit(&start); start.vt = VT_I8; start.hVal.QuadPart = 0;
     check(p.session->Start(&GUID_NULL, &start), "Loop background video");
     p.loopPending = false; p.loopSeeking = true;
@@ -1355,7 +1378,8 @@ bool pumpScene(Playback &p, bool incoming) {
                 p.transportOperation == Playback::TransportOperation::Pause;
             if (transportedPlayback(p) && ((type == MESessionStarted && !startAck) || (type == MESessionPaused && !pauseAck))) continue;
             bool staleAck = (startAck || pauseAck) && p.operationRevision != wanted.revision;
-            if (FAILED(status) && staleAck) {
+            bool backgroundPauseAck = p.sceneRole == 2 && type == MESessionPaused && p.transportOperation == Playback::TransportOperation::Pause;
+            if (FAILED(status) && (staleAck || backgroundPauseAck)) {
                 p.transportOperation = Playback::TransportOperation::None;
                 continue;
             }
@@ -1369,11 +1393,12 @@ bool pumpScene(Playback &p, bool incoming) {
                     p.seekRevision = p.operationSeekRevision;
                     p.transportOperation = Playback::TransportOperation::None;
                 } else {
-                    p.nativeStarted = true;
+                    p.nativeStarted = true; p.paused = false;
+                    p.transportOperation = Playback::TransportOperation::None;
                     if (p.loopSeeking) { p.loopSeeking = false; continue; }
                     activateScenePlayback(p, incoming);
                 }
-            } else if (pauseAck) {
+            } else if (pauseAck || backgroundPauseAck) {
                 p.paused = true;
                 p.transportOperation = Playback::TransportOperation::None;
             } else if (type == MESessionEnded) {
@@ -1394,6 +1419,7 @@ bool pumpScene(Playback &p, bool incoming) {
             }
         }
         if (transportedPlayback(p) && drained) reconcileForegroundTransport(p);
+        if (drained) reconcileBackgroundTransport(p);
         activateScenePlayback(p, incoming);
         if (p.nativeEnded && foregroundCurrent(p) && p.transportRevision == wanted.revision &&
             !wanted.paused && p.transportOperation == Playback::TransportOperation::None) {
@@ -1899,6 +1925,7 @@ extern "C" void ss_scene(const ss_scene_request *r) {
     s->foregroundPath = text(r->foreground_path); s->foregroundKind = text(r->foreground_kind);
     s->imagePath = text(r->image_path); s->backgroundPath = text(r->background_path); s->backgroundKind = text(r->background_kind);
     s->audio = text(r->audio); s->display = text(r->display);
+    s->backgroundAudioID = text(r->background_audio_id); s->videoBlackout = r->video_blackout != 0;
     s->foregroundAudio = r->foreground_has_audio != 0; s->backgroundAudio = r->background_audio != 0;
     s->foregroundMuted = r->foreground_muted != 0;
     s->enabled = r->stage_enabled != 0; s->hardStop = r->hard_stop != 0;

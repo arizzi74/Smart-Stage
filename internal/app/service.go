@@ -158,6 +158,7 @@ type Service struct {
 	generationSequence  uint64
 	transportSequence   uint64
 	backgroundMuted     bool
+	fadeOut             fadeOutState
 	defaultVisible      bool
 	defaultBackgroundID string
 	image               presentationSource
@@ -363,10 +364,19 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 		return Ack{}, problem("stale_instance", "Refresh state from this application instance")
 	}
 	if r.StopEpoch != s.state.StopEpoch {
-		return Ack{}, problem("stale_epoch", "STOP invalidated this PLAY; refresh state before an intentional new cue")
+		return Ack{}, problem("stale_epoch", "Playback changed. Refresh state and try again.")
 	}
 	if r.Action == "dmx" {
 		if err := s.remoteDMXLocked(r); err != nil {
+			return Ack{}, err
+		}
+		return s.rememberLocked(r.RequestID, hash), nil
+	}
+	if r.Action == "fade" {
+		if r.CueID != "" || r.Volume != nil || r.Position != nil {
+			return Ack{}, problem("invalid_action", "Fade applies to the current playback")
+		}
+		if err := s.fadePlaybackLocked(); err != nil {
 			return Ack{}, err
 		}
 		return s.rememberLocked(r.RequestID, hash), nil
@@ -426,6 +436,7 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 	// validation found its source missing. A duplicate request was handled above
 	// and must never turn an accepted selection into this second-press toggle.
 	if cue.Background && cue.ID == s.state.BackgroundOverrideCueID {
+		s.fadeOut = fadeOutState{}
 		s.clearBackgroundOverrideLocked()
 		s.changedLocked()
 		return s.rememberLocked(r.RequestID, hash), nil
@@ -435,6 +446,7 @@ func (s *Service) Play(r PlayRequest) (Ack, error) {
 	}
 	lighting := cueLighting{action: cue.DMX, epoch: s.dmxEpoch}
 	if cue.Background {
+		s.fadeOut = fadeOutState{}
 		s.state.BackgroundOverrideCueID = cue.ID
 		s.selectBackgroundLocked(cue.ID, lighting)
 		s.changedLocked()
@@ -508,6 +520,7 @@ func (s *Service) stopForegroundLocked(clearImage, hard bool) {
 	s.foreground = presentationSource{}
 	s.audioLayers = nil
 	s.backgroundMuted = false
+	s.fadeOut = fadeOutState{}
 	if clearImage {
 		s.clearImageLocked()
 	}
@@ -527,6 +540,7 @@ func (s *Service) failLocked(message string) {
 	s.foreground = presentationSource{}
 	s.audioLayers = nil
 	s.backgroundMuted = false
+	s.fadeOut = fadeOutState{}
 	s.clearImageLocked()
 	s.stageDesired = false
 	s.stageSerial++

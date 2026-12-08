@@ -87,6 +87,8 @@ type Scene struct {
 	BackgroundPath     string
 	BackgroundKind     string
 	BackgroundAudio    bool // final soundtrack eligibility; native must not infer foreground suppression
+	BackgroundAudioID  string
+	VideoBlackout      bool // hide the picture while keeping the prepared background and its position
 	AudioID            string
 	DisplayID          string
 	StageEnabled       bool

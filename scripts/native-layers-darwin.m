@@ -33,6 +33,7 @@ static void apply(BOOL hard) {
     request.background_path = probeVideo.UTF8String;
     request.background_kind = "video";
     request.background_audio = probeBackgroundSound;
+    request.background_audio_id = probeAudio.UTF8String;
     request.audio = probeAudio.UTF8String; request.display = probeDisplay.UTF8String;
     request.stage_enabled = probeStage; request.hard_stop = hard;
     request.audio_fade_seconds = probeFade; request.visual_fade_seconds = .1;

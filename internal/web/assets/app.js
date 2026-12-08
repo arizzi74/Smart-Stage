@@ -23,6 +23,7 @@ let playlistBusy = false, refreshing = false, renderedOrder = '', playlistRefres
 let stageSettingsDirty = false, stageSettingsRevision = 0, stageSettingsBase = '', stageSettingsConflict = '';
 let stageBackgroundDraft = null, playlistRefreshPending = false;
 let controlSequence = 0;
+let fadePending = false;
 let seekGesture = null, seekSending = false, seekTarget = null, pendingTransport = null;
 let masterVolumeTarget = null, masterVolumeSending = false, masterVolumeGesture = false, masterVolumeTimer = null;
 let masterVolumeRequest = null, masterVolumeConfirmation = null, masterVolumePointerId = null, masterVolumeSequence = 0;
@@ -648,6 +649,7 @@ function connection(connected) {
   if (!connected) cancelRemoteSectionMotion();
   localizedText($('connection'), () => connected ? t("Connected to host") : expectingUpdateRestart() ? t("Restarting Smart Stage…") : t("Disconnected · status may be stale"));
   $('connection').className = connected ? 'live' : 'stale';
+  renderFadeButton();
   renderRemoteStage();
   for (const [id, node] of cueButtons) {
     const cue = state?.cues.find(c => c.id === id);
@@ -769,7 +771,7 @@ function showAppClosed() {
   disconnectEvents();
   $('page-title').hidden = true; $('admin-view').hidden = true; $('playback-error').hidden = true;
   localizedText($('notice'), () => ''); $('notice').classList.remove('error');
-  $('app-closed').hidden = false; $('stop').disabled = true; $('quit-app').disabled = true;
+  $('app-closed').hidden = false; $('stop').disabled = true; $('quit-app').disabled = true; renderFadeButton();
   localizedText($('connection'), () => t("Smart Stage is closed")); $('connection').className = '';
   localizedText($('play-state'), () => t("Closed")); localizedText($('current-cue'), () => t("No playback")); localizedText($('time'), () => '0:00');
   cancelSeekGesture(); renderSeek(); renderMasterVolume();
@@ -946,7 +948,7 @@ function applyState(next) {
     }
   }
   renderRemoteDMX();
-  renderRemoteStage(); renderSeek(); renderMasterVolume();
+  renderFadeButton(); renderRemoteStage(); renderSeek(); renderMasterVolume();
   const current = next.cues.find(c => c.id === next.activeCueId);
   localizedText($('play-state'), () => t(next.state));
   localizedText($('current-cue'), () => current ? `${current.position}. ${current.label}` : next.state === 'error' ? t("Operator attention needed") : t("Ready when you are"));
@@ -1307,6 +1309,27 @@ async function trigger(cueId) {
     renderSeek(); renderCues(); renderEditAvailability();
   }
 }
+function renderFadeButton() {
+  $('fade').disabled = fadePending || !online || !csrf || !state || updatePending();
+}
+$('fade').addEventListener('click', async () => {
+  if ($('fade').disabled) return;
+  if (Date.now() - lastSeen > 18000) { connection(false); return; }
+  fadePending = true;
+  renderFadeButton(); cancelSeekGesture(); renderSeek();
+  const sequence = ++controlSequence;
+  try {
+    await api('POST', '/api/play', {requestId: requestID(), instanceId: state.instanceId, stopEpoch: state.stopEpoch, action: 'fade'});
+    if (sequence === controlSequence) notify('');
+    await refreshState();
+  } catch (error) {
+    if (sequence === controlSequence) notify(() => errorText(error), true);
+    await refreshState();
+  } finally {
+    fadePending = false;
+    renderFadeButton();
+  }
+});
 $('stop').addEventListener('click', async () => {
   cancelSeekGesture(); renderSeek(); cancelMasterVolume(true); renderMasterVolume();
   if (!csrf) { showPair(); return; }
@@ -1583,7 +1606,7 @@ function renderEditAvailability() {
   const editingStage = !online || pending || playlistBusy || !playlist;
   $('background-dmx-option').hidden = adminCapabilities.dmxFixture !== true;
   $('background-dmx').disabled = editingStage || !canEditDMX;
-  for (const id of ['background-cue', 'background-audio', 'audio-fade-enabled', 'visual-fade-enabled', 'save-stage-settings']) $(id).disabled = editingStage;
+  for (const id of ['background-cue', 'background-audio', 'audio-fade-enabled', 'visual-fade-enabled', 'fade-out-seconds', 'fade-out-video', 'save-stage-settings']) $(id).disabled = editingStage;
   $('reload-stage-settings').disabled = editingStage;
   $('reload-stage-settings').hidden = !stageSettingsDirty;
   for (const kind of ['audio', 'visual']) $(`${kind}-fade-seconds`).disabled = editingStage || !$(`${kind}-fade-enabled`).checked;
@@ -2316,10 +2339,12 @@ function renderStageSettings() {
       $(`${kind}-fade-enabled`).checked = Boolean(settings[`${kind}FadeEnabled`]);
       $(`${kind}-fade-seconds`).value = settings[`${kind}FadeSeconds`] > 0 ? settings[`${kind}FadeSeconds`] : 1;
     }
+    $('fade-out-seconds').value = settings.fadeOutSeconds || 1;
+    $('fade-out-video').checked = Boolean(settings.fadeOutVideo);
   }
   renderBackgroundStatus();
 }
-for (const id of ['background-cue', 'background-dmx', 'background-audio', 'audio-fade-enabled', 'audio-fade-seconds', 'visual-fade-enabled', 'visual-fade-seconds']) $(id).addEventListener('input', () => {
+for (const id of ['background-cue', 'background-dmx', 'background-audio', 'audio-fade-enabled', 'audio-fade-seconds', 'visual-fade-enabled', 'visual-fade-seconds', 'fade-out-seconds', 'fade-out-video']) $(id).addEventListener('input', () => {
   beginStageDraft();
   if (id === 'background-cue') captureStageBackground();
   reconcileStageDraft(playlist);
@@ -2333,11 +2358,14 @@ $('stage-settings-form').addEventListener('submit', async event => {
   if (stageSettingsConflict) { showStageConflict(); renderEditAvailability(); return; }
   const audioFadeSeconds = Number($('audio-fade-seconds').value);
   const visualFadeSeconds = Number($('visual-fade-seconds').value);
-  for (const [kind, seconds] of [['audio', audioFadeSeconds], ['visual', visualFadeSeconds]]) {
+  const fadeOutSeconds = Number($('fade-out-seconds').value);
+  for (const [seconds, message] of [
+    [audioFadeSeconds, 'Choose an audio fade duration from 0.1 to 30 seconds.'],
+    [visualFadeSeconds, 'Choose a video/image fade duration from 0.1 to 30 seconds.'],
+    [fadeOutSeconds, 'Fade duration must be between 0.1 and 30 seconds']
+  ]) {
     if (!Number.isFinite(seconds) || seconds < .1 || seconds > 30) {
-      localizedText($('stage-settings-message'), () => kind === 'audio'
-        ? t("Choose an audio fade duration from 0.1 to 30 seconds.")
-        : t("Choose a video/image fade duration from 0.1 to 30 seconds."));
+      localizedText($('stage-settings-message'), () => t(message));
       $('stage-settings-message').classList.add('error'); return;
     }
   }
@@ -2346,6 +2374,8 @@ $('stage-settings-form').addEventListener('submit', async event => {
     backgroundDmx: $('background-dmx').value ? dmxChoiceAction($('background-dmx').value) : undefined,
     audioFadeEnabled: $('audio-fade-enabled').checked, audioFadeSeconds,
     visualFadeEnabled: $('visual-fade-enabled').checked, visualFadeSeconds,
+    fadeOutSeconds: fadeOutSeconds === 1 ? undefined : fadeOutSeconds,
+    fadeOutVideo: $('fade-out-video').checked || undefined,
     toggleAudio: Boolean(playlist.stage?.toggleAudio)
   };
   playlistBusy = true; renderEditAvailability();

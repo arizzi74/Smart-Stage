@@ -40,6 +40,41 @@ type StageEdit struct {
 	Settings         model.StageSettings `json:"settings"`
 }
 
+type fadeOutState struct {
+	seconds float64
+	black   bool
+}
+
+func (s *Service) fadePlaybackLocked() error {
+	black := s.config.Stage.FadeOutVideo && (s.foreground.kind == "video" ||
+		(s.stageDesired && s.image.path == "" && s.background.kind == "video"))
+	backgroundAudio := s.stageDesired && s.backgroundAudioEligibleLocked() && s.fadeOut.seconds == 0
+	if s.foreground.id == 0 && len(s.audioLayers) == 0 && s.newestPendingLocked() == nil && !backgroundAudio && !black {
+		return nil
+	}
+	s.invalidateLocked()
+	s.state.StopEpoch++
+	s.fadeOut = fadeOutState{seconds: s.config.Stage.FadeButtonSeconds(), black: black || s.fadeOut.black}
+	if s.foreground.kind == "audio" || black {
+		s.foreground = presentationSource{}
+	}
+	s.audioLayers = nil
+	if black || s.pendingImageID != "" {
+		s.clearImageLocked()
+	}
+	s.syncSelectedLocked()
+	if s.state.State == "stopped" {
+		s.state.State = "stopping"
+	}
+	s.state.LastError = ""
+	if err := s.applySceneLocked(false); err != nil {
+		s.failLocked(err.Error())
+		return err
+	}
+	s.changedLocked()
+	return nil
+}
+
 func imageFile(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".webp", ".avif", ".ico":
@@ -56,13 +91,6 @@ func (s *Service) applySceneLocked(hard bool) (err error) {
 	}()
 	s.sceneRevision++
 	s.sceneGeneration = s.generationSequence
-	audio := s.foreground.audioID
-	if audio == "" {
-		audio = s.background.audioID
-	}
-	if audio == "" && len(s.audioLayers) != 0 {
-		audio = s.audioLayers[len(s.audioLayers)-1].audioID
-	}
 	audioFade, visualFade := 0.0, 0.0
 	if s.config.Stage.AudioFadeEnabled && !hard {
 		audioFade = s.config.Stage.AudioFadeSeconds
@@ -70,17 +98,28 @@ func (s *Service) applySceneLocked(hard bool) (err error) {
 	if s.config.Stage.VisualFadeEnabled && !hard {
 		visualFade = s.config.Stage.VisualFadeSeconds
 	}
+	if !hard && s.fadeOut.seconds > 0 {
+		// A later mixed cue uses the normal transition while the previous
+		// soundtrack stays muted until an explicit replacement or STOP.
+		if len(s.audioLayers) == 0 {
+			audioFade = s.fadeOut.seconds
+		}
+		if s.fadeOut.black {
+			visualFade = s.fadeOut.seconds
+		}
+	}
 	scene := playback.Scene{
 		Revision: s.sceneRevision, Generation: s.generationSequence,
 		ForegroundID: s.foreground.id, ForegroundPath: s.foreground.path,
 		ForegroundKind: s.foreground.kind, ForegroundHasAudio: s.foreground.hasAudio,
-		ForegroundMuted: s.foreground.muted, AudioLayers: s.sceneAudioLayersLocked(),
+		ForegroundMuted: s.foreground.muted || s.fadeOut.seconds > 0, AudioLayers: s.sceneAudioLayersLocked(),
 		ForegroundPaused: s.foreground.paused, TransportRevision: s.foreground.transportRevision,
 		SeekRevision: s.foreground.seekRevision, SeekSeconds: s.foreground.seekSeconds,
 		ImagePath: s.image.path, BackgroundPath: s.background.path,
-		BackgroundKind:  s.background.kind,
-		BackgroundAudio: s.backgroundAudioEligibleLocked(),
-		AudioID:         audio, DisplayID: s.config.Outputs.DisplayID,
+		BackgroundKind:    s.background.kind,
+		BackgroundAudio:   s.fadeOut.seconds == 0 && s.backgroundAudioEligibleLocked(),
+		BackgroundAudioID: s.background.audioID, VideoBlackout: s.fadeOut.black,
+		AudioID: s.foreground.audioID, DisplayID: s.config.Outputs.DisplayID,
 		StageEnabled: s.stageDesired, AudioFadeSeconds: audioFade, VisualFadeSeconds: visualFade, HardStop: hard,
 		MasterVolume: s.state.MasterVolume, ForegroundVolume: s.trackVolumeLocked(s.foreground.cueID), BackgroundVolume: s.trackVolumeLocked(s.background.cueID),
 	}
@@ -117,7 +156,7 @@ func (s *Service) applySceneLocked(hard bool) (err error) {
 // refreshes of the existing scene. Wait for selected media to be prepared.
 func (s *Service) updateDefaultBackgroundDMXLocked() {
 	id := s.config.Stage.BackgroundCueID
-	shown := s.stageDesired && s.state.BackgroundOverrideCueID == "" &&
+	shown := s.stageDesired && !s.fadeOut.black && s.state.BackgroundOverrideCueID == "" &&
 		s.foreground.kind != "video" && s.image.path == "" &&
 		s.state.BackgroundCueID == id && (id == "" || s.background.cueID == id)
 	activated := shown && (!s.defaultVisible || s.defaultBackgroundID != id)
@@ -297,6 +336,7 @@ func (s *Service) prepareVisual(job visualJob, background bool) {
 		s.background = source
 		s.state.BackgroundError = ""
 	} else {
+		s.fadeOut.black = false
 		s.image = source
 		s.pendingImageID = ""
 		s.state.ImageCueID = job.cue.ID

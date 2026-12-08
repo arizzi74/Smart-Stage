@@ -57,6 +57,7 @@ void apply() {
     // preference in desired. Production now sends the coordinator's final
     // soundtrack eligibility, including foreground suppression.
     ss_scene_request request = desired;
+    request.background_audio_id = request.audio;
     if (request.foreground_id && request.foreground_has_audio) request.background_audio = 0;
     ss_scene(&request);
 }
@@ -717,8 +718,29 @@ void CALLBACK probeTick(HWND, UINT, UINT_PTR timer, DWORD) {
         case 102:
             require(sceneBackground && sceneBackground->token == retainedToken, "Loop replaced the muted background renderer");
             if (double now = position(sceneBackground.get()); now >= 0 && now + .3 < lastBackgroundTime) {
-                desired.image_path = probeImage.c_str(); apply(); next(103);
+                desired.video_blackout = 1; apply(); next(109);
             } else lastBackgroundTime = now;
+            break;
+        case 109:
+            if (sceneBackground && sceneBackground->paused && !visualTransition.active) {
+                require(sceneBackground->token == retainedToken && stageEnabled && !visualTransition.shown,
+                        "Fade to black discarded the background renderer or stage");
+                retainedTime = position(sceneBackground.get()); next(110);
+            }
+            break;
+        case 110:
+            if (elapsed > 300) {
+                require(sceneBackground && std::abs(position(sceneBackground.get())-retainedTime) < .04,
+                        "The hidden background did not retain its position");
+                desired.video_blackout = 0; ++desired.generation; apply(); next(111);
+            }
+            break;
+        case 111:
+            if (sceneBackground && !sceneBackground->paused && position(sceneBackground.get()) > retainedTime+.12) {
+                require(sceneBackground->token == retainedToken && position(sceneBackground.get()) < retainedTime+.8,
+                        "STOP did not resume the retained background renderer and clock");
+                desired.image_path = probeImage.c_str(); apply(); next(103);
+            }
             break;
         case 103:
             if (sceneImage && visualImage() == sceneImage.get() && !visualTransition.active) {

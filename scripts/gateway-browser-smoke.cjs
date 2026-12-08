@@ -220,6 +220,20 @@ const path = require('node:path');
         await page.waitForFunction(() => !document.fullscreenElement);
       }
     }
+    await page.locator('#language-mode').selectOption('it');
+    await page.setViewportSize({width: 320, height: 700});
+    const fade = page.getByRole('button', {name: 'Sfuma', exact: true});
+    const fadeBounds = await fade.boundingBox(), stopBounds = await page.locator('#stop').boundingBox();
+    assert(fadeBounds && stopBounds && fadeBounds.x >= 0 && fadeBounds.x + fadeBounds.width <= stopBounds.x &&
+      stopBounds.x + stopBounds.width <= 320 && Math.abs(fadeBounds.y - stopBounds.y) <= 1,
+      'Sfuma and STOP sit side by side on a narrow phone');
+    const beforeFade = await page.evaluate(() => window.__gatewaySSEStates.at(-1).stopEpoch);
+    const fadeResponse = page.waitForResponse(response => response.url().endsWith('/api/play'));
+    await fade.tap();
+    const faded = await fadeResponse;
+    assert.equal(faded.status(), 202);
+    assert.equal(faded.request().postDataJSON().action, 'fade');
+    await page.waitForFunction(epoch => window.__gatewaySSEStates.some(state => state.stopEpoch > epoch && state.state === 'stopped' && !state.activeCueId), beforeFade);
     await page.locator('#language-mode').selectOption('system');
     await page.setViewportSize({width: 390, height: 844});
     const beforeStop = await page.evaluate(() => window.__gatewaySSEStates.at(-1).stopEpoch);

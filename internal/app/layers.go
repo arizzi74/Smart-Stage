@@ -108,6 +108,7 @@ func (s *Service) syncSelectedLocked() {
 
 func (s *Service) commitSourceLocked(source presentationSource, cue model.Cue) {
 	if source.kind != "audio" || !cue.KeepVideo && !cue.MixAudio {
+		s.fadeOut = fadeOutState{}
 		s.foreground = source
 		s.audioLayers = nil
 		s.backgroundMuted = false

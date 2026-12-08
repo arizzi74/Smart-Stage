@@ -226,6 +226,7 @@ func (s *Service) LoadPlaylist(load PlaylistLoad) (model.Config, error) {
 	s.foreground = presentationSource{}
 	s.audioLayers = nil
 	s.backgroundMuted = false
+	s.fadeOut = fadeOutState{}
 	s.background = presentationSource{}
 	s.state.BackgroundOverrideCueID = ""
 	s.state.State = "stopped"

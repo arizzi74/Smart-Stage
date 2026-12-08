@@ -44,6 +44,7 @@ void apply(bool hard = false) {
     auto snapshot = layers;
     wanted.audio_layers = snapshot.empty() ? nullptr : snapshot.data();
     wanted.audio_layer_count = (uint32_t)snapshot.size();
+    wanted.background_audio_id = wanted.audio;
     ss_scene(&wanted);
     // Native ownership must include the caller-owned array, not only strings.
     if (!snapshot.empty()) memset(snapshot.data(), 0, snapshot.size()*sizeof(ss_audio_layer));
