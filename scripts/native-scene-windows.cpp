@@ -590,7 +590,8 @@ void CALLBACK probeTick(HWND, UINT, UINT_PTR timer, DWORD) {
             desired.background_audio = soundAvailable ? 1 : 0; desired.audio = soundAvailable ? probeAudio.c_str() : "";
             desired.display = probeDisplay.c_str(); desired.stage_enabled = 1; apply(); next(331); break;
         case 331:
-            if (transportSettled() && sceneForeground->playing && sceneBackground && sceneBackground->playing) {
+            if (transportSettled() && sceneForeground->playing && sceneBackground && sceneBackground->playing &&
+                (soundAvailable || sceneBackground->paused)) {
                 require(sceneForeground->paused && position(sceneForeground.get()) < .3, "Initially paused video started as playing");
                 retainedToken = sceneForeground->token; retainedTime = position(sceneForeground.get());
                 lastBackgroundTime = position(sceneBackground.get()); next(332);
@@ -599,9 +600,12 @@ void CALLBACK probeTick(HWND, UINT, UINT_PTR timer, DWORD) {
         case 332:
             if (elapsed > 350) {
                 require(std::abs(position(sceneForeground.get())-retainedTime) < .04, "Initially paused video clock advanced");
-                require(std::abs(position(sceneBackground.get())-lastBackgroundTime) > .15, "Silent paused video stopped independent background");
                 if (soundAvailable) {
+                    require(std::abs(position(sceneBackground.get())-lastBackgroundTime) > .15, "Silent paused video stopped independent background audio");
                     checkGain(sceneBackground.get()); require(sceneBackground->gain > .99f, "Silent paused video suppressed the background soundtrack");
+                } else {
+                    require(sceneBackground->paused && std::abs(position(sceneBackground.get())-lastBackgroundTime) < .04,
+                            "Covered silent background did not retain its position");
                 }
                 consumeEvents();
                 transport(false); apply(); processSceneCommand(); pumpScene(*sceneForeground, false);
