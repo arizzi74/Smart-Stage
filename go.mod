@@ -1,6 +1,6 @@
 module smartstage
 
-go 1.26.11
+go 1.26.12
 
 require github.com/piglig/go-qr v1.1.0
 
