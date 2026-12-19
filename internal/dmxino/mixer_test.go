@@ -25,6 +25,21 @@ func openTestMixer(t *testing.T, dir string, client *http.Client, window time.Du
 	return m
 }
 
+func waitForDMX(t *testing.T, mixer *Mixer, match func(Snapshot) bool) Snapshot {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		state := mixer.Snapshot()
+		if match(state) {
+			return state
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for DMX state: session=%d lost=%t reconnect=%q", state.Session, state.Lost, state.Reconnect)
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func TestMixerPersistsConnectionLayoutAndPresetsAndAutoReconnects(t *testing.T) {
 	dir := t.TempDir()
 	levels := [512]byte{0: 19, 99: 87, 100: 23, 109: 91, 511: 58}
@@ -80,8 +95,7 @@ func TestMixerPersistsConnectionLayoutAndPresetsAndAutoReconnects(t *testing.T) 
 	m.Close()
 
 	m = openTestMixer(t, dir, client, time.Second)
-	<-m.autoDone
-	state = m.Snapshot()
+	state = waitForDMX(t, m, func(s Snapshot) bool { return s.Session != 0 })
 	if state.Session == 0 || state.Levels[100] != 23 || m.Settings().Connection != sampleConnection {
 		t.Fatal("saved connection failed to reopen and read current levels")
 	}
@@ -154,6 +168,82 @@ func TestStartupReconnectStopsAtDeadlineUntilManualConnect(t *testing.T) {
 	state, err := m.Connect(t.Context(), sampleConnection.Address, sampleConnection.Code)
 	if err != nil || state.Session == 0 || attempts.Load() != before+1 || m.Snapshot().Reconnect != "" {
 		t.Fatalf("manual connection after timeout: %v", err)
+	}
+}
+
+func TestSavedDMXConnectionRecoversAfterStartupAndCanBeCancelled(t *testing.T) {
+	dir := t.TempDir()
+	settings := defaultSettings()
+	settings.Connection = sampleConnection
+	if err := saveSettings(filepath.Join(dir, "dmx.json"), settings); err != nil {
+		t.Fatal(err)
+	}
+	var online, blockPair atomic.Bool
+	var attempts atomic.Int32
+	online.Store(true)
+	pairStarted := make(chan struct{}, 1)
+	commands := make(chan byte, 32)
+	device := firmware(t, false, &[512]byte{0: 19}, commands)
+	client := &http.Client{Transport: testTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/v2/pair/start" {
+			attempts.Add(1)
+			if blockPair.Load() {
+				pairStarted <- struct{}{}
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			}
+		}
+		if !online.Load() {
+			return nil, errors.New("offline")
+		}
+		return device.Transport.RoundTrip(req)
+	})}
+	startupWindow := 200 * time.Millisecond
+	m := openTestMixer(t, dir, client, startupWindow)
+	initial := waitForDMX(t, m, func(s Snapshot) bool { return s.Session != 0 })
+	online.Store(false)
+	// Let the real three-second heartbeat detect the network drop.
+	waitForDMX(t, m, func(s Snapshot) bool { return s.Lost && s.Reconnect == "retrying" })
+	time.Sleep(startupWindow)
+	if attempts.Load() < 3 {
+		t.Fatal("expected repeated attempts while the controller was offline")
+	}
+	online.Store(true)
+	resumed := waitForDMX(t, m, func(s Snapshot) bool { return s.Session > initial.Session })
+	if resumed.Levels[0] != 19 || resumed.Lost {
+		t.Fatal("reconnection did not read the controller's current levels")
+	}
+	if err := m.Write(t.Context(), initial.Session, 1, 200); !errors.Is(err, ErrSession) {
+		t.Fatalf("stale write was accepted after pairing again: %v", err)
+	}
+	if err := m.Disconnect(t.Context(), initial.Session); !errors.Is(err, ErrSession) {
+		t.Fatalf("stale disconnect was accepted after pairing again: %v", err)
+	}
+	for len(commands) > 0 {
+		if operation := <-commands; operation == writeChannel || operation == writeUniverse {
+			t.Fatal("recovery replayed a lighting command")
+		}
+	}
+
+	online.Store(false)
+	blockPair.Store(true)
+	if err := m.Write(t.Context(), resumed.Session, 1, 200); !errors.Is(err, ErrNetwork) {
+		t.Fatalf("second simulated network drop: %v", err)
+	}
+	select {
+	case <-pairStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("automatic pairing did not start after the second drop")
+	}
+	if err := m.Disconnect(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	before := attempts.Load()
+	online.Store(true)
+	blockPair.Store(false)
+	time.Sleep(30 * time.Millisecond)
+	if state := m.Snapshot(); state.Session != 0 || state.Lost || state.Reconnect != "" || attempts.Load() != before {
+		t.Fatal("Disconnect did not cancel automatic recovery")
 	}
 }
 

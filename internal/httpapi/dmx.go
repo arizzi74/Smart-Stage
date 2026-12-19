@@ -232,16 +232,16 @@ func (a *API) dmxRequest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"acknowledged": true})
 	case "/api/dmx/disconnect":
 		var body struct {
-			Session uint64 `json:"session"`
+			Session *uint64 `json:"session"`
 		}
 		if !decodeLimit(w, r, &body, 256) {
 			return
 		}
-		if body.Session == 0 {
+		if body.Session == nil {
 			failDMX(w, dmxino.ErrSession)
 			return
 		}
-		if err := fixture.Disconnect(r.Context(), body.Session); err != nil {
+		if err := fixture.Disconnect(r.Context(), *body.Session); err != nil {
 			failDMX(w, err)
 			return
 		}

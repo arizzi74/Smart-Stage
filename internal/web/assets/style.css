@@ -223,8 +223,11 @@
 }
 @media(max-width:540px){
   .remote-page .transport{
-    grid-template-columns:minmax(0,1fr) minmax(166px,1fr);
-    grid-template-areas:"volume volume" "identity stop" "tools tools" "tabs now";
+    grid-template-columns:repeat(3,minmax(0,1fr)) repeat(3,minmax(50px,1fr));
+    grid-template-areas:"volume volume volume volume volume volume"
+                        "identity identity identity stop stop stop"
+                        "stage stage stage disconnect disconnect disconnect"
+                        "awake awake awake now now now";
     padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));
   }
   .remote-page .transport>.identity{gap:5px}
@@ -232,11 +235,16 @@
   .remote-page .transport .identity>div{display:block}
   .remote-page .transport .language-control{margin-top:3px}
   .remote-page .playback-actions>.stop{min-width:98px;padding-inline:7px}
-}
-@media(max-width:450px){
-  .remote-page .transport-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .remote-page .transport-tools{display:contents}
   .remote-page .transport-tools button{white-space:normal}
-  .remote-page .awake-control{justify-content:center;flex-wrap:wrap;gap:2px 4px}
+  .remote-page #remote-stage{grid-area:stage}
+  .remote-page .transport-tools #logout{grid-area:disconnect}
+  .remote-page .awake-control{grid-area:awake;flex-wrap:wrap;gap:2px 4px}
+  .remote-page .now #play-state{letter-spacing:.07em}
+  .remote-page .transport-tools #remote-fullscreen,.remote-page .remote-section-tabs{grid-area:auto;grid-column:1/-1}
+  .remote-page .transport:has(#remote-fullscreen:not([hidden])) #remote-stage{grid-column:1/3}
+  .remote-page .transport:has(#remote-fullscreen:not([hidden])) #logout{grid-column:3/5}
+  .remote-page .transport:has(#remote-fullscreen:not([hidden])) #remote-fullscreen{grid-row:3;grid-column:5/7}
 }
 .remote-page main{display:flex;flex:1 1 0;flex-direction:column;min-height:0;width:100%;margin:0 auto;overflow:hidden;padding:8px max(16px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 .remote-page.has-seek-bar main{padding-bottom:8px}

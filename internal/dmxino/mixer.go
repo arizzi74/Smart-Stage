@@ -42,41 +42,52 @@ func openMixer(ctx context.Context, dir string, client *http.Client, window, int
 	}
 	m := &Mixer{Controller: newController(ctx, client), path: path, settings: settings}
 	if settings.Connection != (Connection{}) {
-		autoCtx, cancel := context.WithTimeout(m.ctx, window)
+		autoCtx, cancel := context.WithCancel(m.ctx)
 		m.autoCancel, m.autoDone, m.reconnect = cancel, make(chan struct{}), "retrying"
-		go m.reconnectSaved(autoCtx, settings.Connection, interval)
+		go m.reconnectSaved(autoCtx, settings.Connection, window, interval)
 	}
 	return m, nil
 }
 
-func (m *Mixer) reconnectSaved(ctx context.Context, connection Connection, interval time.Duration) {
+func (m *Mixer) reconnectSaved(ctx context.Context, connection Connection, window, interval time.Duration) {
 	defer close(m.autoDone)
 	defer m.autoCancel()
-	state, message := "", ""
-	for ctx.Err() == nil {
-		_, err := m.Controller.Connect(ctx, connection.Address, connection.Code)
-		if err == nil || ctx.Err() != nil {
-			break
+	attemptCtx, finishStartup := context.WithTimeout(ctx, window)
+	defer finishStartup()
+	startup := true
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for attemptCtx.Err() == nil {
+		if startup || m.Controller.Snapshot().Lost {
+			m.setReconnect("retrying", "")
+			_, err := m.Controller.Connect(attemptCtx, connection.Address, connection.Code)
+			switch {
+			case err == nil:
+				// Once the startup connection succeeds, a later drop may be
+				// retried for the rest of the app session.
+				startup, attemptCtx = false, ctx
+				finishStartup()
+				m.setReconnect("", "")
+			case attemptCtx.Err() == nil && (errors.Is(err, ErrDenied) || errors.Is(err, ErrRate)):
+				// Leave the controller's pairing attempts for the operator.
+				m.setReconnect("rejected", err.Error())
+				return
+			}
 		}
-		// An explicit code rejection or rate limit needs operator action.
-		// Continuing here would consume pairing attempts or prolong the lockout.
-		if errors.Is(err, ErrDenied) || errors.Is(err, ErrRate) {
-			state, message = "rejected", err.Error()
-			break
-		}
-		timer := time.NewTimer(interval)
 		select {
-		case <-ctx.Done():
-		case <-timer.C:
+		case <-attemptCtx.Done():
+		case <-ticker.C:
 		}
-		timer.Stop()
 	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) && m.Controller.Snapshot().Session == 0 {
-		state = "timedOut"
+	if startup && ctx.Err() == nil && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) {
+		m.setReconnect("timedOut", "")
 	}
+}
+
+func (m *Mixer) setReconnect(state, message string) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.reconnect, m.reconnectError = state, message
-	m.mu.Unlock()
 }
 
 func (m *Mixer) stopReconnect() {
@@ -108,12 +119,18 @@ func (m *Mixer) Connect(ctx context.Context, address, code string) (Snapshot, er
 		return Snapshot{}, ErrBusy
 	}
 	defer m.manual.Unlock()
-	m.stopReconnect()
 	m.mu.Lock()
-	m.reconnect, m.reconnectError = "", ""
 	saved := m.settings.Connection
 	m.mu.Unlock()
 	connection := Connection{Address: ip.String(), Code: code}
+	if current := m.Controller.Snapshot(); current.Session != 0 {
+		if connection == saved {
+			return current, nil
+		}
+		return Snapshot{}, ErrBusy
+	}
+	m.stopReconnect()
+	m.setReconnect("", "")
 	if current := m.Controller.Snapshot(); current.Session != 0 && connection == saved {
 		return current, nil
 	}
@@ -134,6 +151,39 @@ func (m *Mixer) Connect(ctx context.Context, address, code string) (Snapshot, er
 		return Snapshot{}, err
 	}
 	return state, nil
+}
+
+func (m *Mixer) Disconnect(ctx context.Context, id uint64) error {
+	if !m.manual.TryLock() {
+		return ErrBusy
+	}
+	defer m.manual.Unlock()
+	if id == 0 {
+		// An operator can cancel while the automatic connection is pending.
+		if m.autoDone == nil {
+			return ErrSession
+		}
+		select {
+		case <-m.autoDone:
+			return ErrSession
+		default:
+		}
+	}
+	c := m.Controller
+	c.mu.Lock()
+	if id != 0 && c.session != nil && id != c.id {
+		c.mu.Unlock()
+		return ErrSession
+	}
+	// Cancel before clearing the session so an in-flight pair cannot replace it.
+	if m.autoCancel != nil {
+		m.autoCancel()
+	}
+	err := c.disconnect(ctx)
+	c.mu.Unlock()
+	m.stopReconnect()
+	m.setReconnect("", "")
+	return err
 }
 
 func (m *Mixer) Settings() Settings {

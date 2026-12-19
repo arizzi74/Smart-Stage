@@ -227,6 +227,12 @@ func main() {
 			*port = local.port
 		}
 		defer local.disable()
+		releaseSleepAssertion, err := platform.PreventIdleSleep()
+		if err != nil {
+			slog.Warn("Could not prevent automatic system sleep", "error", err)
+		} else {
+			defer releaseSleepAssertion()
+		}
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
 		fixture, err := dmxino.Open(ctx, *configDir)

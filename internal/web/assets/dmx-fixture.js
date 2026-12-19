@@ -268,7 +268,7 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     deletePreset.disabled = deleteBusy || !preset.value;
     cancelDeletion.disabled = false;
     confirmDeletion.disabled = busy || !deletion;
-    disconnect.hidden = !connected;
+    disconnect.hidden = !connected && state.reconnect !== 'retrying';
     disconnect.disabled = disabled || sending;
     const live = !disabled && connected && !sending && pending.size === 0;
     sceneEditor.setAvailable(!disabled && Boolean(activeProfile), live);
@@ -537,8 +537,8 @@ export function createDMXFixture({api, t, localizedText, errorText, nativeFiles}
     void refresh();
   });
   disconnect.addEventListener('click', async () => {
-    if (!state.session || sending) return;
-    const session = state.session;
+    if (disconnect.hidden || disconnect.disabled) return;
+    const session = state.session || 0;
     clearWrites();
     await perform('disconnect', async () => {
       await api('POST', '/api/dmx/disconnect', {session});

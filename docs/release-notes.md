@@ -1,7 +1,7 @@
-Smart Stage v2.1.10 adds a dedicated fade-out control.
+Smart Stage v2.1.11 improves the phone remote and DMXino reliability.
 
-- **Fade** (**Sfuma** in Italian) sits next to **STOP** in Admin and on the remote. It fades the sound to silence, then stops the audio tracks.
-- **Admin → Stage & sound → Fade button** lets you set the fade duration from 0.1 to 30 seconds and optionally fade video to black.
-- **STOP** resumes a covered background video from where it paused.
+- On phones, playback status sits beside **Keep awake**, and playlist preset tabs use the full width of their own row.
+- On macOS, Smart Stage prevents automatic idle sleep while running, even with stage output off.
+- If a saved DMXino connection succeeds at launch and later drops, Smart Stage retries every three seconds. **Disconnect** cancels the retries, and recovery reads the controller’s current levels without replaying lighting commands.
 
 Quit and reopen Smart Stage to install the update before playback. Refresh the remote afterward.

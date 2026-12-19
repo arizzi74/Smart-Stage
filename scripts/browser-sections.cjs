@@ -118,12 +118,26 @@ module.exports = async function sectionsUI({ admin, page, state, config, broadca
     await page.waitForFunction(() => state.cues.some(cue => cue.label === 'Long section extra cue'));
     await page.waitForFunction(() => document.querySelectorAll('#remote-section-tabs [role=tab]').length === 3);
     await tab('main').tap(); await selected('main'); await page.evaluate(() => scrollTo(0, 0));
-    const layout = await page.evaluate(() => {
-      const tabs = document.getElementById('remote-section-tabs').getBoundingClientRect(), grid = document.getElementById('cue-grid').getBoundingClientRect();
-      const controlsBottom = Math.max(...['stop', 'transport-tools'].map(id => document.getElementById(id).getBoundingClientRect().bottom));
-      return { tabsBelowControls: tabs.top >= controlsBottom - 1, gridBelowTabs: grid.top >= tabs.bottom - 1 };
-    });
-    assert(layout.tabsBelowControls && layout.gridBelowTabs, 'remote tabs sit beneath transport controls and above cue buttons');
+    await changeLanguage(page, 'it');
+    for (const width of [320, viewport.width]) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const layout = await page.evaluate(() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+        const tabs = bounds('#remote-section-tabs'), grid = bounds('#cue-grid');
+        const awake = bounds('#keep-awake'), now = bounds('.transport > .now'), volume = bounds('#master-volume-control');
+        const controlsBottom = Math.max(...['#stop', '.awake-control', '#remote-fullscreen'].map(selector => bounds(selector).bottom), now.bottom);
+        return {
+          playbackBesideAwake: now.left >= awake.right - 1 && awake.top < now.bottom && now.top < awake.bottom,
+          tabsFullWidth: Math.abs(tabs.left - volume.left) <= 1 && Math.abs(tabs.right - volume.right) <= 1,
+          tabsBelowControls: tabs.top >= controlsBottom - 1,
+          gridBelowTabs: grid.top >= tabs.bottom - 1
+        };
+      });
+      assert(layout.playbackBesideAwake, `Italian playback status sits beside Keep awake at ${width}px`);
+      assert(layout.tabsFullWidth && layout.tabsBelowControls && layout.gridBelowTabs,
+        `remote tabs span the ribbon beneath its controls and above the cue grid at ${width}px`);
+    }
+    await changeLanguage(page, remoteLanguage);
     assert.equal(await page.locator('#cue-grid [data-cue-id="cue-0"]').count(), 0, 'the active cue may remain selected on another tab');
     const stableCue = await page.locator('.remote-section-page [data-cue-id="cue-0"]').elementHandle();
     assert(await stableCue.evaluate(node => node.isConnected && node.closest('.remote-section-page').inert && node.tabIndex === -1), 'off-tab cue nodes persist while their page is inert and removed from the tab order');

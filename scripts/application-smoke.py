@@ -57,6 +57,11 @@ def save_records():
     temporary.write_text(json.dumps(records,indent=2))
     temporary.replace(destination)
 
+def holds_idle_sleep_assertion(pid):
+    assertions = subprocess.check_output(['/usr/bin/pmset', '-g', 'assertions'], text=True, timeout=5)
+    return any(f'pid {pid}(' in line and 'PreventUserIdleSystemSleep' in line and 'Smart Stage is running' in line
+               for line in assertions.splitlines())
+
 def resources(pid):
     if os.name != 'nt':
         rss = int(subprocess.check_output(['ps','-o','rss=','-p',str(pid)],text=True).strip())*1024
@@ -166,6 +171,8 @@ with tempfile.TemporaryDirectory(prefix='smartstage-native-http-') as config:
             # check. Development/older builds omit this field entirely.
             initial=wait_for(lambda: (lambda s:s if not s.get('updatePending',False) else None)(admin('GET','/api/state')['state']),20)
             assert initial['state']=='stopped' and not initial['stageEnabled'] and not initial['activeCueId']
+            if sys.platform == 'darwin':
+                wait_for(lambda: holds_idle_sleep_assertion(process.pid), 5)
             command('GET','/api/files',expected=(403,404))
             if restart:
                 assert [c['label'] for c in initial['cues']]==['Finale','Opening music','Welcome video','Interlude']
@@ -280,6 +287,8 @@ with tempfile.TemporaryDirectory(prefix='smartstage-native-http-') as config:
                 process.send_signal(signal.SIGINT)
             process.wait(timeout=15)
             assert process.returncode==0, f'Unclean application shutdown: {process.returncode}'
+            if sys.platform == 'darwin':
+                wait_for(lambda: not holds_idle_sleep_assertion(process.pid), 5)
             stderr_thread.join(timeout=2)
             process=None
         print('Real application HTTP/native smoke test passed; physical routing remains unverified.')
