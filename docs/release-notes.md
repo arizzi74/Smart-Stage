@@ -1,4 +1,4 @@
-Smart Stage v2.1.12 improves the phone remote and DMXino reliability.
+Smart Stage v2.1.13 improves the phone remote and DMXino reliability.
 
 - On phones, playback status sits beside **Keep awake**, and playlist preset tabs use the full width of their own row.
 - On macOS, Smart Stage prevents automatic idle sleep while running, even with stage output off.

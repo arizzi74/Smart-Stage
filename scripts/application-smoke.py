@@ -62,6 +62,17 @@ def holds_idle_sleep_assertion(pid):
     return any(f'pid {pid}(' in line and 'PreventUserIdleSystemSleep' in line and 'Smart Stage is running' in line
                for line in assertions.splitlines())
 
+def verify_remote_admin_isolation(command):
+    try:
+        command('POST', '/api/local-session', {}, expected=404)
+    except ConnectionResetError:
+        if os.name != 'nt':
+            raise
+        # A Windows runner can reset the loopback connection during relaunch.
+        # Require the same explicit rejection on a fresh connection.
+        time.sleep(.2)
+        command('POST', '/api/local-session', {}, expected=404)
+
 def resources(pid):
     if os.name != 'nt':
         rss = int(subprocess.check_output(['ps','-o','rss=','-p',str(pid)],text=True).strip())*1024
@@ -165,7 +176,7 @@ with tempfile.TemporaryDirectory(prefix='smartstage-native-http-') as config:
             if restart: assert remote['token']!=previous_token, 'Restart must rotate the pairing token'
             previous_token=remote['token']
             command=client(origins['Remote listener'],'/api/pair',{'key':remote['token']})
-            command('POST','/api/local-session',{},expected=404)
+            verify_remote_admin_isolation(command)
             command('GET','/api/remote-control',expected=403)
             # Release builds reserve controls for the bounded startup update
             # check. Development/older builds omit this field entirely.
